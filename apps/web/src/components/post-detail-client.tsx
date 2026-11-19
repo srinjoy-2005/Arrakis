@@ -12,40 +12,8 @@ export function PostDetailClient({ post }: { post: Post }) {
   const [stageTab, setStageTab] = useState<"browser" | "video">("browser");
   const [tryOpen, setTryOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
-  const [commentText, setCommentText] = useState("");
-  const [comments, setComments] = useState<
-    { id: string; handle: string; text: string; time: string }[]
-  >([
-    {
-      id: "c1",
-      handle: "srinjoy",
-      text: "Tested the live demo in the in-app browser — super clean output and zero setup needed.",
-      time: "2h ago",
-    },
-    {
-      id: "c2",
-      handle: "devika",
-      text: "Worked right away on my sample payload. Great job on the schema defaults!",
-      time: "5h ago",
-    },
-  ]);
 
   const ytEmbedUrl = getYouTubeEmbedUrl(post.videoUrl);
-
-  function handleAddComment(e: React.FormEvent) {
-    e.preventDefault();
-    if (!commentText.trim()) return;
-    setComments((prev) => [
-      {
-        id: `c_${Date.now()}`,
-        handle: "ritam",
-        text: commentText.trim(),
-        time: "Just now",
-      },
-      ...prev,
-    ]);
-    setCommentText("");
-  }
 
   return (
     <div className="space-y-6">
@@ -69,6 +37,20 @@ export function PostDetailClient({ post }: { post: Post }) {
           />
         )}
       </div>
+
+      {post.screenshotUrls && post.screenshotUrls.length > 0 && (
+        <section aria-labelledby="project-gallery-title" className="space-y-3">
+          <h2 id="project-gallery-title" className="font-display text-lg font-semibold">Screenshots</h2>
+          <ul className="grid gap-3 sm:grid-cols-2">
+            {post.screenshotUrls.map((url, index) => (
+              <li key={`${index}-${url}`}>
+                <img src={url} alt={`${post.title} screenshot ${index + 1}`} loading="lazy"
+                  className="aspect-video w-full rounded-xl border border-border bg-surface object-contain" />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* Primary Action Bar */}
       <div className="flex flex-wrap items-center gap-3">
@@ -107,36 +89,10 @@ export function PostDetailClient({ post }: { post: Post }) {
       {/* Discussion / Builder Feedback */}
       <section className="pt-4 border-t border-border space-y-4">
         <h2 className="font-display text-base font-bold text-ink">
-          Builder Discussion ({comments.length})
+          Builder Discussion
         </h2>
 
-        <form onSubmit={handleAddComment} className="flex gap-2.5">
-          <input
-            type="text"
-            placeholder="Share feedback or ask a question..."
-            value={commentText}
-            onChange={(e) => setCommentText(e.target.value)}
-            className="flex-1 rounded-xl border border-border bg-dune/50 px-3.5 py-2 text-sm text-ink focus:border-accent focus:outline-none"
-          />
-          <button
-            type="submit"
-            className="rounded-xl bg-ink px-4 py-2 text-xs font-semibold text-dune hover:bg-ink/90 transition-colors shrink-0"
-          >
-            Post Note
-          </button>
-        </form>
-
-        <div className="space-y-2.5">
-          {comments.map((c) => (
-            <div key={c.id} className="rounded-xl border border-border bg-dune/40 p-3.5 space-y-1">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-ink">@{c.handle}</span>
-                <span className="text-muted">{c.time}</span>
-              </div>
-              <p className="text-xs sm:text-sm text-ink">{c.text}</p>
-            </div>
-          ))}
-        </div>
+        <p className="text-sm text-muted">Comments will be available when the comment database is ready.</p>
       </section>
 
       <TrySheet post={tryOpen ? post : null} onClose={() => setTryOpen(false)} />

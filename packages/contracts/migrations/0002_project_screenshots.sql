@@ -1,0 +1,1 @@
+ALTER TABLE "arrakis"."projects" ADD COLUMN "screenshot_urls" text[] DEFAULT ARRAY[]::text[] NOT NULL;

@@ -15,7 +15,7 @@ import {
 } from "./icons";
 import { ShareSheet } from "./share-sheet";
 import { TrySheet } from "./try-sheet";
-import { cn, compact } from "@/lib/utils";
+import { VIEWER_ID, cn, compact } from "@/lib/utils";
 
 interface ProfileViewProps {
   profile: ProfileResponse;
@@ -59,6 +59,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
   const [activeTab, setActiveTab] = useState<"projects" | "tried" | "reviews">("projects");
   const [networkModal, setNetworkModal] = useState<"followers" | "following" | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
+  const [profileError, setProfileError] = useState<string | null>(null);
 
   // Edit profile form state
   const [editName, setEditName] = useState(profile.user.displayName);
@@ -75,7 +76,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
   const networkDialogTitleId = useId();
   const editDialogTitleId = useId();
 
-  const isOwnProfile = user.handle.toLowerCase() === "ritam" || user.id === "usr_ritam";
+  const isOwnProfile = user.id === VIEWER_ID;
 
   useEffect(() => {
     const dialog = networkDialogRef.current;
@@ -102,9 +103,10 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
     setIsFollowing(next);
     setFollowerCount((c) => (next ? c + 1 : Math.max(0, c - 1)));
     try {
-      await fetch(`/api/follow/${encodeURIComponent(user.id)}`, {
+      const response = await fetch(`/api/follow/${encodeURIComponent(user.id)}`, {
         method: next ? "POST" : "DELETE",
       });
+      if (!response.ok) throw new Error("follow_write_failed");
     } catch {
       setIsFollowing(!next);
       setFollowerCount((c) => (!next ? c + 1 : Math.max(0, c - 1)));
@@ -115,24 +117,32 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
     const next = !followedMap[targetUserId];
     setFollowedMap((prev) => ({ ...prev, [targetUserId]: next }));
     try {
-      await fetch(`/api/follow/${encodeURIComponent(targetUserId)}`, {
+      const response = await fetch(`/api/follow/${encodeURIComponent(targetUserId)}`, {
         method: next ? "POST" : "DELETE",
       });
+      if (!response.ok) throw new Error("follow_write_failed");
     } catch {
-      // Ignore offline error
+      setFollowedMap((prev) => ({ ...prev, [targetUserId]: !next }));
     }
   }
 
-  function handleSaveProfile(e: React.FormEvent) {
+  async function handleSaveProfile(e: React.FormEvent) {
     e.preventDefault();
-    setUser((prev) => ({
-      ...prev,
-      displayName: editName.trim() || prev.displayName,
-      bio: editBio.trim() || prev.bio,
-      githubUrl: editGithub.trim() || undefined,
-      cofounderOpen: editCofounder,
-    }));
-    setEditingProfile(false);
+    setProfileError(null);
+    try {
+      const response = await fetch(`/api/users/${encodeURIComponent(user.id)}/profile`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: editName, bio: editBio,
+          githubUrl: editGithub, cofounderOpen: editCofounder }),
+      });
+      if (!response.ok) throw new Error("Profile could not be saved");
+      const data = await response.json() as { user: User };
+      setUser(data.user);
+      setEditingProfile(false);
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : "Profile could not be saved");
+    }
   }
 
   async function handleDeletePost(post: Post) {
@@ -667,6 +677,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
             >
               Cancel
             </button>
+            {profileError && <p role="alert" className="text-xs text-crimson">{profileError}</p>}
             <button
               type="submit"
               className="rounded-xl bg-ink px-4 py-2 text-xs font-semibold text-dune"

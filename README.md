@@ -1,85 +1,40 @@
-# Arrakis — Utility-First Social Feed for Indie Projects
+# Arrakis
 
-> **Team UNEMPLOYEDS** · Team Leader: Srinjoy Mukherjee · AKI HACKS
-> Source of truth for product intent: [transcript.md](./transcript.md) (extracted from the pitch deck).
+Arrakis is a project feed for discovering useful indie tools, trying demos, and sharing feedback. One project is one feed post. Both names refer to the same record in `arrakis.projects`.
 
-**Problem:** Great indie/student projects die in private repos with zero feedback. Non-technical users can't find, run, or test early-stage tools without touching code.
+## Local development
 
-**Solution:** A short-form, utility-first social feed. Builders post a ≤2-min demo reel + a live URL/API/container. Users discover tools by the *problem they solve*, **try them in one tap inside the feed**, and give structured feedback that powers ranking, rewards and a leaderboard.
+Use Node.js 22 and a Supabase Postgres database for development.
 
----
+1. Install dependencies with `npm install`.
+2. If `apps/web/.env.local` is missing, copy `.env.example` to that path.
+3. Set `DATABASE_URL` to the PostgreSQL URI from the Supabase Connect panel. A password containing URI delimiters needs percent encoding. Keep credentials in the env file.
+4. Run `npm run db:migrate` and `npm run db:seed-dev`.
+5. Set `NEXT_PUBLIC_DEFAULT_USER_ID` to the numeric ID printed by the seed command, then run `npm run dev`.
 
-## Flagship Features
+The seed command creates one development user and can be rerun. The development user is shared by the app until custom sign-in is implemented. Run the app locally or behind private access while writes are open.
 
-| # | Pillar | What judges will see |
-|---|--------|----------------------|
-| 1 | **UI / UX** | Home feed (recommended), Global feed, Share, Upload form, Profile, Leaderboard. Instagram-*inspired* interaction model, original visual identity. |
-| 2 | **Recommendation Engine** | Dynamic taste vector, hybrid problem-first search, **follow graph**, "Recommended because you follow @x" attribution, 80/20 cold-start boost. |
-| 3 | **Containerized "Try It"** | One-tap ephemeral sandbox: Docker containers (API/CLI), sandboxed iframe (web apps), live SSE log terminal, resource limits + auto-teardown. |
-| 4 | **Ranking & Leaderboard** | Proof-of-Trial (anti-clout) scoring; builder + tester leaderboards, badges, Scout XP. |
+### Project media
 
-## User Flow (3-tap discovery)
-1. **Scroll** the utility feed (vertical snap reels).
-2. **Try** — 1-tap launches the sandbox overlay (no install/redirect).
-3. **Validate & earn** — 3-tap micro-review → XP, badges, bounties.
+Publish accepts a YouTube link or an MP4 or WebM upload up to 40 MiB. You can add a custom thumbnail and up to eight screenshots as JPEG, PNG, or WebP files up to 5 MiB each. YouTube supplies the thumbnail when you leave it blank.
 
-## Builder Flow (zero-code onboarding)
-Record pitch → provide live URL / API / repo+Dockerfile → pick demo wrapper (WebView / Form Builder / Send-to-Laptop) → AI auto-indexes the problem statement → watch telemetry dashboard.
+For local uploads, set `SUPABASE_URL` to the project HTTPS URL and `SUPABASE_SECRET_KEY` to a server-side secret from the Supabase dashboard. Set `SUPABASE_STORAGE_BUCKET` to your public bucket name if it differs from `post-media`. Allow the listed formats and sizes on the bucket. Use `http://localhost:3000` for development until upload authorization is implemented. Postgres stores the URLs and Supabase Storage holds the files.
 
----
+## Current features
 
-## Architecture (high level)
+- Publish, browse, search, and share projects. The default feed sorts by likes and recency, and the Following feed reads the follow graph.
+- View and edit profiles, follow users, and create hackathon listings with a start and end time.
+- Record project views, shares, and Try clicks. The leaderboard reads stored likes and reward points.
+- The schema supports likes, threaded comments, media references, and custom auth credentials and sessions. See [the task board](./TODOS.md) for the remaining app work.
 
-```
-Next.js PWA (UI)  ──►  API routes / Edge  ──►  Postgres + pgvector  (users, posts, follows, events, scores)
-      │                       │                 Redis (rate limit, leaderboard ZSETs, queues)
-      │                       ├──►  Recommender service (taste vector, follow-graph, ranker)
-      │                       ├──►  Sandbox Orchestrator ──► Docker engine (ephemeral containers)
-      │                       └──►  Scoring worker (Proof-of-Trial, leaderboard rollups)
-      └── Video: Mux / Cloudflare Stream (HLS)   AI: Whisper → LLM extractor → embeddings
-```
+## Repository layout
 
-### Tech stack
-- **Frontend (Dev A — Ritam):** Next.js 14/15 (App Router) PWA, TypeScript, Tailwind, native `<dialog>`/Popover, CSS scroll-snap + View Transitions.
-- **Scoring & Leaderboard Service (Dev A — Ritam):** TypeScript (`services/scoring`), Proof-of-Trial formula, Redis ZSETs.
-- **Recommender Service (Dev B — Srinjoy):** Python **FastAPI** (`services/recommender`), taste vector updater, follow-graph attribution, hybrid BM25 + `pgvector` search.
-- **Sandbox Orchestrator (Dev B — Srinjoy):** TypeScript (`services/sandbox`), Docker Engine isolation, live SSE terminal streaming.
-- **Data & ORM (Shared):** **Drizzle ORM** (`packages/contracts/src/db/schema.ts`), Postgres 16 + `pgvector` (`pgvector/pgvector:pg16`), Redis 7 (`infra/docker-compose.yml`).
-- **AI:** Whisper (transcribe) → LLM utility extractor → `text-embedding-3-small` (with deterministic 16-d seed fallback).
+| Path | Purpose |
+|---|---|
+| `apps/web` | Next.js app, API routes, and Postgres queries |
+| `packages/contracts` | Shared types, OpenAPI, Drizzle schema, and migrations |
+| `services/recommender` | FastAPI recommender service |
+| `services/sandbox` | Planned demo runner |
+| `services/scoring` | Scoring code and service |
 
-> Hackathon rule: **every external dependency must have a mock/seed fallback** so the demo never breaks offline.
-
----
-
-## Repo Layout (target)
-```
-Arrakis/
-├─ apps/web/            # Next.js PWA (Dev A)
-├─ services/recommender # Taste vector, follow graph, feed API (Dev B)
-├─ services/sandbox     # Container orchestrator + SSE streamer (Dev B)
-├─ services/scoring     # Proof-of-Trial + leaderboard (Dev A)
-├─ packages/contracts   # Shared TS types + OpenAPI (BOTH — single source of truth)
-├─ infra/               # docker-compose, seed data, sandbox base images
-├─ .agents/skills/      # ui-skills (baseline-ui, fixing-accessibility, ...)
-├─ AGENTS.md  PLANS.md  TODOS.md  transcript.md
-```
-
-## Docs Map
-- [AGENTS.md](./AGENTS.md) — rules for AI agents & humans working in this repo
-- [PLANS.md](./PLANS.md) — detailed plan per pillar, ownership, contracts, milestones
-- [TODOS.md](./TODOS.md) — checkbox task board split by developer
-
-## Quick Start (once scaffolded)
-```bash
-pnpm install
-docker compose -f infra/docker-compose.yml up -d   # postgres, redis, sandbox daemon
-pnpm --filter web dev
-pnpm seed                                           # demo posts, users, follows
-```
-
-## Demo Script (3 min)
-1. Open Home feed → point out *"Recommended because you follow @aanya"* chip.
-2. Switch to Global feed → problem search: "convert resume to JSON".
-3. Tap **Try it** → container spins up, live terminal streams, result shown.
-4. Submit 3-tap review → XP toast → open Leaderboard, see rank move.
-5. Upload flow → show AI-extracted problem statement.
+See [PLANS.md](./PLANS.md) for the development plan and [AGENTS.md](./AGENTS.md) for the working agreement.

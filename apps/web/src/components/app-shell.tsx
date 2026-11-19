@@ -9,9 +9,8 @@ import {
   SparklesIcon,
   TrophyIcon,
   UserIcon,
-  VerifiedIcon,
 } from "./icons";
-import { cn } from "@/lib/utils";
+import { cn, VIEWER_ID } from "@/lib/utils";
 
 const NAV_ITEMS = [
   { href: "/", label: "Feed", sublabel: "Curated for you", icon: HomeIcon },
@@ -19,7 +18,7 @@ const NAV_ITEMS = [
   { href: "/hackathons", label: "Hackathons", sublabel: "Sprints & events", icon: SparklesIcon },
   { href: "/create", label: "Publish", sublabel: "Share a build", icon: PlusSquareIcon },
   { href: "/ranks", label: "Standings", sublabel: "Builders & scouts", icon: TrophyIcon },
-  { href: "/u/ritam", label: "Profile", sublabel: "@ritam", icon: UserIcon },
+  ...(VIEWER_ID ? [{ href: `/u/${encodeURIComponent(VIEWER_ID)}`, label: "Profile", sublabel: "Your projects", icon: UserIcon }] : []),
 ] as const;
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -41,20 +40,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <div className="space-y-7">
           <Link
             href="/"
-            className="flex items-center gap-3 px-2 py-1.5 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent group"
+            className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 rounded-xl px-2 py-1.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
-            <span className="flex size-10 items-center justify-center rounded-xl bg-ink text-dune font-display text-lg font-bold tracking-tight transition-transform group-hover:scale-[1.03]">
-              A
-            </span>
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="font-display text-xl font-bold tracking-tight text-ink">
-                  Arrakis
-                </span>
-                <span className="rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-accent">
-                  Beta
-                </span>
-              </div>
+            <img className="size-10" src="/icon.svg" alt="" width={40} height={40} />
+            <div className="grid gap-0.5">
+              <span className="font-display text-xl leading-tight font-bold tracking-tight text-ink">
+                Arrakis
+              </span>
               <p className="text-xs text-muted">Discover & try real builds</p>
             </div>
           </Link>
@@ -102,33 +94,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
 
-        {/* Clean Builder & Scout Identity Footer */}
-        <div className="space-y-3">
-          <Link
-            href="/u/ritam"
-            className="block rounded-xl border border-border bg-dune/70 p-3.5 hover:border-ink/30 transition-colors"
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="size-9 rounded-full bg-ink text-dune flex items-center justify-center font-display text-xs font-bold shrink-0">
-                RG
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1">
-                  <p className="text-xs font-semibold text-ink truncate">Ritam Ghosh</p>
-                  <VerifiedIcon className="size-3.5 text-sage shrink-0" />
-                </div>
-                <p className="text-[11px] text-muted truncate">@ritam · Builder & Scout</p>
-              </div>
-            </div>
-            <div className="mt-3 pt-2.5 border-t border-border/80 flex items-center justify-between text-[11px] text-muted">
-              <span className="inline-flex items-center gap-1 text-sage font-medium">
-                <SparklesIcon className="size-3.5" />
-                Verified Builder
-              </span>
-              <span className="font-medium text-ink">View Studio →</span>
-            </div>
-          </Link>
-        </div>
       </aside>
 
       {/* Main Content */}

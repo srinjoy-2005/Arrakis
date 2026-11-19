@@ -14,9 +14,10 @@ interface HomeFeedProps {
   initialItems: FeedItem[];
   freshPosts: Post[];
   suggestedUsers: User[];
+  notice?: string;
 }
 
-export function HomeFeed({ initialItems, freshPosts, suggestedUsers }: HomeFeedProps) {
+export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: HomeFeedProps) {
   const [mode, setMode] = useState<"for_you" | "following">("for_you");
   const [items, setItems] = useState<FeedItem[]>(() => deduplicatePosts(initialItems));
   const [activeIndex, setActiveIndex] = useState(0);
@@ -81,28 +82,20 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers }: HomeFeedP
   }, [activeIndex, items]);
 
   async function handleSwitchMode(nextMode: "for_you" | "following") {
+    const previousMode = mode;
     setMode(nextMode);
     try {
       const res = await fetch(`/api/feed?mode=${nextMode}`);
-      if (res.ok) {
-        const data = await res.json();
-        if (Array.isArray(data.items) && data.items.length > 0) {
-          setItems(deduplicatePosts(data.items));
-          setActiveIndex(0);
-          scrollerRef.current?.scrollTo({ top: 0 });
-          return;
-        }
-      }
+      if (!res.ok) throw new Error("Feed unavailable");
+      const data = await res.json();
+      if (!Array.isArray(data.items)) throw new Error("Invalid feed response");
+      setItems(deduplicatePosts(data.items));
+      setActiveIndex(0);
+      scrollerRef.current?.scrollTo({ top: 0 });
     } catch {
-      // Fallback to local filter
+      setMode(previousMode);
+      showToast("Could not load the feed. Please try again.");
     }
-    if (nextMode === "following") {
-      setItems(deduplicatePosts(initialItems.filter((item) => item.reason.kind === "followed")));
-    } else {
-      setItems(deduplicatePosts(initialItems));
-    }
-    setActiveIndex(0);
-    scrollerRef.current?.scrollTo({ top: 0 });
   }
 
   function showToast(msg: string) {
@@ -135,11 +128,13 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers }: HomeFeedP
     const next = !followedSuggestions[userId];
     setFollowedSuggestions((prev) => ({ ...prev, [userId]: next }));
     try {
-      await fetch(`/api/follow/${encodeURIComponent(userId)}`, {
+      const response = await fetch(`/api/follow/${encodeURIComponent(userId)}`, {
         method: next ? "POST" : "DELETE",
       });
+      if (!response.ok) throw new Error("follow_write_failed");
     } catch {
-      // Ignore offline error
+      setFollowedSuggestions((prev) => ({ ...prev, [userId]: !next }));
+      showToast("Could not update follow. Please try again.");
     }
   }
 
@@ -202,6 +197,8 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers }: HomeFeedP
         </div>
       </header>
 
+      {notice && <p role="status" className="bg-amber/10 px-4 py-2 text-sm text-ink">{notice}</p>}
+
       {/* Main Viewport: Full-Screen Snap Reel Scroller (1 demo at a time) + Desktop Context Rail */}
       <div className="flex flex-1 min-h-0 h-full gap-7 items-stretch overflow-hidden">
         {/* Full-Height Vertical Snap Reel Scroller */}
@@ -214,18 +211,22 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers }: HomeFeedP
             <div className="feed-item grid h-full place-items-center p-6">
               <div className="rounded-2xl bg-surface p-8 text-center space-y-3 max-w-sm shadow-sm">
                 <p className="font-display text-base font-bold text-ink">
-                  No builds in your Following feed yet
+                  {mode === "following" ? "No builds in your Following feed yet" : "No builds available yet"}
                 </p>
                 <p className="text-sm text-muted">
-                  Switch back to For You or follow builders to see their latest releases.
+                  {mode === "following"
+                    ? "Follow builders to see their latest releases."
+                    : "Projects will appear here once they have been added to the database."}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => handleSwitchMode("for_you")}
-                  className="rounded-full bg-ink px-4 py-2 text-xs font-semibold text-dune"
-                >
-                  Back to For You
-                </button>
+                {mode === "following" && (
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchMode("for_you")}
+                    className="rounded-full bg-ink px-4 py-2 text-xs font-semibold text-dune"
+                  >
+                    Back to For You
+                  </button>
+                )}
               </div>
             </div>
           ) : (

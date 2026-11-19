@@ -6,23 +6,18 @@ export const dynamic = "force-dynamic";
 type Ctx = { params: Promise<{ userId: string }> };
 
 async function forward(method: "POST" | "DELETE", userId: string, followerId: string) {
-  const result = await toggleFollow(followerId, userId, method === "POST");
-  const recommenderUrl = process.env.NEXT_PUBLIC_RECOMMENDER_URL;
-  if (recommenderUrl) {
-    try {
-      await fetch(
-        `${recommenderUrl}/follow/${encodeURIComponent(userId)}?followerId=${encodeURIComponent(followerId)}`,
-        { method },
-      );
-    } catch {
-      // Background sync best effort
-    }
+  if (!followerId) return NextResponse.json({ error: "follower_id_required" }, { status: 400 });
+  try {
+    const result = await toggleFollow(followerId, userId, method === "POST");
+    return NextResponse.json(result, { status: result.ok ? 200 : 400 });
+  } catch (error) {
+    console.error("[follow] write failed", error);
+    return NextResponse.json({ error: "follow_write_failed" }, { status: 503 });
   }
-  return NextResponse.json(result);
 }
 
 const viewer = (req: NextRequest) =>
-  req.nextUrl.searchParams.get("followerId") ?? process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "usr_ritam";
+  req.nextUrl.searchParams.get("followerId") ?? process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "";
 
 export async function POST(req: NextRequest, ctx: Ctx) {
   const { userId } = await ctx.params;

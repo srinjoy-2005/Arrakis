@@ -1,13 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
-import { fetchGlobalFeed, fetchHomeFeed, intentVectorFor, rankedFeedProjects } from "@/lib/data";
+import { fetchGlobalFeed, fetchHomeFeed, rankedFeedProjects } from "@/lib/data";
 import type { DemoMode } from "@arrakis/contracts";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
-  const userId = sp.get("userId") ?? process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "usr_ritam";
-  const limit = Math.min(25, Math.max(1, Number(sp.get("limit") ?? 10) || 10));
+  const userId = sp.get("userId") ?? process.env.NEXT_PUBLIC_DEFAULT_USER_ID;
+  if (!userId) return NextResponse.json({ error: "user_id_required" }, { status: 400 });
+  const limit = Math.min(25, Math.max(1, Math.trunc(Number(sp.get("limit") ?? 10) || 10)));
   const rawMode = sp.get("mode");
   const q = sp.get("q") ?? undefined;
 
@@ -24,12 +25,12 @@ export async function GET(req: NextRequest) {
     }
 
     const mode = rawMode === "following" ? "following" : "for_you";
-    const projects = mode === "following" ? [] : await rankedFeedProjects(userId, limit);
+    const projects = mode === "following" ? [] : await rankedFeedProjects(limit);
     const feed = await fetchHomeFeed(userId, mode, sp.get("cursor"));
     return NextResponse.json({
       ...feed,
       projects: projects.length > 0 ? projects : feed.items.map((i) => i.post),
-      user_vector: await intentVectorFor(userId),
+      user_vector: null,
     });
   } catch (err) {
     console.error("[feed] failed", err);

@@ -17,10 +17,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ProfilePage({ params }: Props) {
   const { handle } = await params;
-  const viewerId = process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "usr_ritam";
+  const viewerId = process.env.NEXT_PUBLIC_DEFAULT_USER_ID;
+  if (!viewerId) throw new Error("viewer_identity_unavailable");
   const profile = await fetchProfile(handle, viewerId);
-  const followers = getFollowersForUser(profile.user.id);
-  const following = getFollowingForUser(profile.user.id);
+  const [followers, following] = await Promise.all([
+    getFollowersForUser(profile.user.id), getFollowingForUser(profile.user.id),
+  ]);
 
   return <ProfileView profile={profile} followers={followers} following={following} />;
 }

@@ -96,15 +96,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Offline/seed fallback for demo.arrakis.dev domains so hackathon demo works offline
-  if (parsed.hostname === "demo.arrakis.dev" || parsed.hostname.endsWith(".arrakis.dev")) {
-    return NextResponse.json({
-      health_ok: true,
-      can_iframe: true,
-      latency_ms: 118,
-    } satisfies PreflightResponse);
-  }
-
   const start = performance.now();
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 3500);

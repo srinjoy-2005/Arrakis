@@ -1,139 +1,74 @@
 import { NextResponse, type NextRequest } from "next/server";
-import {
-  computeContentHash,
-  computeSimHash64,
-  verifyGitIntegrity,
-  type UploadPostInput,
-} from "@arrakis/contracts";
-import { createRuntimePost, deleteRuntimePost } from "@/lib/data";
-import { USE_DB, dbDeletePost, dbInsertPost } from "@/lib/db";
+import type { UploadPostInput } from "@arrakis/contracts";
+import { isHttpsMediaUrl, MAX_SCREENSHOTS } from "@/lib/project-media";
+import { createPost, deletePost } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
+  let body: Partial<UploadPostInput>;
   try {
-    const body = (await req.json()) as Partial<UploadPostInput>;
-    if (!body.title?.trim() || !body.problemStatement?.trim() || !body.demo?.target?.trim()) {
-      return NextResponse.json(
-        { error: "Title, Problem Statement, and Demo Target are required." },
-        { status: 400 }
-      );
-    }
-
-    // Git Plagiarism / Duplicate simulation check
-    const repoCandidate = body.demo?.repoUrl?.trim() || (body.demo?.target?.includes("github.com") ? body.demo.target.trim() : "");
-    let gitInspection = repoCandidate
-      ? verifyGitIntegrity(repoCandidate, {
-          projectMeta: { title: body.title, authorHandle: "developer" },
-          registerIfClean: true,
-        })
-      : null;
-
-    const isDuplicateFlagged = Boolean(body.isDuplicateFlagged || gitInspection?.isFlagged);
-    const gitCommitSha = body.gitCommitSha || gitInspection?.commitSha;
-
-    const tags = Array.isArray(body.tags) ? [...body.tags] : ["utility", "indie"];
-    if (isDuplicateFlagged && !tags.includes("flagged-duplicate")) {
-      tags.push("flagged-duplicate");
-    }
-
-    const created = createRuntimePost({
-      authorId: body.authorId ?? process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "usr_ritam",
+    body = (await req.json()) as Partial<UploadPostInput>;
+  } catch {
+    return NextResponse.json({ error: "invalid_json" }, { status: 400 });
+  }
+  if (!body.authorId || !body.title?.trim() || !body.problemStatement?.trim() ||
+      !body.videoUrl?.trim() || !body.demo?.target?.trim()) {
+    return NextResponse.json(
+      { error: "authorId, title, problemStatement, videoUrl and demo target are required" },
+      { status: 400 },
+    );
+  }
+  try {
+    const video = new URL(body.videoUrl);
+    if (video.protocol !== "https:" && video.protocol !== "http:") throw new Error("invalid_url");
+  } catch {
+    return NextResponse.json({ error: "persistent_video_url_required" }, { status: 400 });
+  }
+  if (body.thumbUrl && !isHttpsMediaUrl(body.thumbUrl)) {
+    return NextResponse.json({ error: "Thumbnail must be an HTTPS image URL." }, { status: 400 });
+  }
+  if (body.screenshotUrls !== undefined && (!Array.isArray(body.screenshotUrls) ||
+      body.screenshotUrls.length > MAX_SCREENSHOTS || !body.screenshotUrls.every(isHttpsMediaUrl))) {
+    return NextResponse.json({ error: "Provide at most eight HTTPS screenshot URLs." }, { status: 400 });
+  }
+  try {
+    const result = await createPost({
+      ...body,
+      authorId: body.authorId,
       title: body.title,
       problemStatement: body.problemStatement,
-      category: body.category ?? "Developer Tools",
-      videoUrl:
-        body.videoUrl ??
-        "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4#t=2",
-      thumbUrl: body.thumbUrl,
-      durationSec: body.durationSec ?? 60,
-      demo: {
-        ...body.demo,
-        isDuplicateFlagged,
-        repoSha: gitCommitSha,
-      },
-      tags,
-      hackathonId: body.hackathonId,
-      hackathonName: body.hackathonName,
-      isDuplicateFlagged,
-      gitCommitSha,
+      videoUrl: body.videoUrl,
+      category: body.category ?? "Uncategorized",
+      durationSec: body.durationSec ?? 0,
+      demo: body.demo,
+      tags: body.tags ?? [],
     });
-
-    let deduplicated = false;
-    let matchedPostId: string | undefined;
-    let contentHash = computeContentHash(created);
-    let simHash = computeSimHash64(created).toString(16).padStart(16, "0");
-
-    if (USE_DB) {
-      try {
-        const dbRes = await dbInsertPost(created);
-        deduplicated = dbRes.deduplicated;
-        matchedPostId = dbRes.matchedPostId;
-        contentHash = dbRes.contentHash;
-        simHash = dbRes.simHash;
-      } catch {
-        // Fallback to in-memory runtime store if Postgres is offline
-      }
-    }
-
-    return NextResponse.json(
-      {
-        ...created,
-        post: created,
-        deduplicated,
-        deduplication: {
-          status: deduplicated ? "merged_existing" : "unique_new",
-          matchedPostId,
-          contentHash,
-          simHash,
-        },
+    return NextResponse.json({
+      ...result.post, post: result.post, deduplicated: result.deduplicated,
+      deduplication: {
+        status: result.deduplicated ? "merged_existing" : "unique_new",
+        matchedPostId: result.matchedPostId,
+        contentHash: result.contentHash, simHash: result.simHash,
       },
-      { status: 201 }
-    );
-  } catch {
-    return NextResponse.json({ error: "invalid_post_payload" }, { status: 400 });
+    }, { status: 201 });
+  } catch (error) {
+    console.error("[posts] create failed", error);
+    return NextResponse.json({ error: "post_write_failed" }, { status: 503 });
   }
 }
 
 export async function DELETE(req: NextRequest) {
+  const id = req.nextUrl.searchParams.get("id");
+  const authorId = req.nextUrl.searchParams.get("authorId");
+  if (!id || !authorId) {
+    return NextResponse.json({ error: "id and authorId are required" }, { status: 400 });
+  }
   try {
-    const { searchParams } = new URL(req.url);
-    let id = searchParams.get("id");
-    let authorId = searchParams.get("authorId") || undefined;
-
-    if (!id) {
-      try {
-        const body = (await req.json()) as { id?: string; authorId?: string };
-        id = body.id ?? null;
-        if (body.authorId) authorId = body.authorId;
-      } catch {
-        // Query param only
-      }
-    }
-
-    if (!id) {
-      return NextResponse.json({ error: "Post ID is required" }, { status: 400 });
-    }
-
-    const inMemoryDeleted = deleteRuntimePost(id);
-    let dbDeleted = false;
-
-    if (USE_DB) {
-      try {
-        dbDeleted = await dbDeletePost(id, authorId);
-      } catch (err) {
-        console.error("Failed to delete post from db:", err);
-      }
-    }
-
-    return NextResponse.json({
-      ok: true,
-      id,
-      deleted: inMemoryDeleted || dbDeleted,
-      inMemoryDeleted,
-      dbDeleted,
-    });
-  } catch (err) {
-    return NextResponse.json({ error: "failed_to_delete_post" }, { status: 500 });
+    const deleted = await deletePost(id, authorId);
+    return NextResponse.json({ deleted }, { status: deleted ? 200 : 404 });
+  } catch (error) {
+    console.error("[posts] delete failed", error);
+    return NextResponse.json({ error: "post_delete_failed" }, { status: 503 });
   }
 }

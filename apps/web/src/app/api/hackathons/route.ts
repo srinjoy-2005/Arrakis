@@ -23,12 +23,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const { startDate, endDate } = body;
+    if (typeof startDate !== "string" || typeof endDate !== "string" ||
+        !Number.isFinite(Date.parse(startDate)) || !Number.isFinite(Date.parse(endDate)) ||
+        Date.parse(endDate) <= Date.parse(startDate)) {
+      return NextResponse.json({ error: "Provide a start date and a later end date." }, { status: 400 });
+    }
+    const organizerId = process.env.NEXT_PUBLIC_DEFAULT_USER_ID;
+    if (!organizerId) return NextResponse.json({ error: "organizer_unavailable" }, { status: 503 });
+
     const hackathon = await createHackathonSpace({
       name: body.name.trim(),
       slug: body.slug?.trim() || undefined,
       tag: body.tag?.trim() || undefined,
       description: body.description?.trim() || undefined,
-      organizerName: body.organizerName?.trim() || "Community Organizer",
+      organizerId, startDate, endDate,
       websiteUrl: body.websiteUrl?.trim() || undefined,
       bannerUrl: body.bannerUrl?.trim() || undefined,
     });

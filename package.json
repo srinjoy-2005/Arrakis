@@ -17,13 +17,11 @@
     "dev:recommender": "cd services/recommender && .venv/bin/uvicorn app.main:app --reload --port 4001",
     "build": "npm run build --workspaces --if-present",
     "test": "npm test --workspace @arrakis/scoring && node --test --experimental-strip-types packages/contracts/src/git-integrity.test.ts",
-    "test:e2e": "npm --workspace @arrakis/web run test:e2e",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
     "db:generate": "npm --workspace @arrakis/contracts run db:generate",
     "db:migrate": "npm --workspace @arrakis/contracts run db:migrate",
-    "seed": "node --experimental-strip-types packages/contracts/src/seed.ts",
-    "seed:db": "node --experimental-strip-types packages/contracts/src/seed-db.ts"
+    "db:seed-dev": "node --experimental-strip-types packages/contracts/src/db/seed-dev-user.ts"
   },
   "devDependencies": {
     "@types/node": "^20.14.10",

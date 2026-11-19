@@ -1,6 +1,6 @@
 # Arrakis Recommendation Engine — Offline Benchmark & Evaluation (`EVAL.md`)
 
-This report documents the offline benchmark of the **Arrakis Hybrid Recommendation Engine** (`get_personalized_feed` RPC in [`0001_telemetry_dual_scoring.sql`](../../infra/migrations/0001_telemetry_dual_scoring.sql) + [`apps/web/src/lib/db.ts`](../../apps/web/src/lib/db.ts)) evaluated across the deterministic seed dataset (`30` builders/scouts, `60` developer tools across `6` utility categories, `200` follow edges, and `16-d` `pgvector` intent embeddings).
+Archived benchmark of the original **Arrakis Hybrid Recommendation Engine**. It evaluated the retired `get_personalized_feed` SQL function and [`apps/web/src/lib/db.ts`](../../apps/web/src/lib/db.ts) against deterministic seed data. The SQL migration and fixtures used for these results have been removed; these results do not describe the replacement recommender.
 
 ---
 

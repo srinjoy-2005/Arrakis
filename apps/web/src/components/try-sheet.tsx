@@ -30,16 +30,7 @@ interface TrySheetProps {
   onVerifiedTrial?: (postId: string, xpAwarded: number) => void;
 }
 
-const DEFAULT_FIELDS: FormFieldSchema[] = [
-  {
-    name: "sample_input",
-    label: "Sample Input",
-    type: "text",
-    required: true,
-    placeholder: "Enter sample text or payload...",
-    defaultValue: "Senior Backend Engineer · Rust, Postgres, Docker",
-  },
-];
+const DEFAULT_FIELDS: FormFieldSchema[] = [];
 
 const MODE_BADGE: Record<string, string> = {
   container: "Live Container",
@@ -102,6 +93,7 @@ export function TrySheet({
   const [bugNote, setBugNote] = useState("");
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewSubmitted, setReviewSubmitted] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
 
   const fields =
     post?.demo.formSchema && post.demo.formSchema.length > 0
@@ -353,7 +345,8 @@ export function TrySheet({
       });
 
       const run = await res.json();
-      const activeRunId = run.id ?? `run_${Date.now().toString(36)}`;
+      if (!res.ok || !run.id) throw new Error(run.error ?? "sandbox_unavailable");
+      const activeRunId = run.id;
       setRunId(activeRunId);
 
       const streamUrl = `/api/try/${encodeURIComponent(activeRunId)}/stream?postId=${encodeURIComponent(post.id)}`;
@@ -387,7 +380,7 @@ export function TrySheet({
       es.addEventListener("result", handleEvent);
       es.addEventListener("health", handleEvent);
       es.onerror = () => {
-        setStatus((curr) => (curr === "idle" ? "failed" : "succeeded"));
+        setStatus("failed");
         es.close();
       };
     } catch {
@@ -401,13 +394,15 @@ export function TrySheet({
     if (!post || submittingReview || reviewSubmitted) return;
 
     recordInteractionBurst();
+    setReviewError(null);
     setSubmittingReview(true);
     try {
       const res = await fetch("/api/reviews", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          runId: runId ?? `run_${Date.now().toString(36)}`,
+          runId,
+          userId: VIEWER_ID,
           postId: post.id,
           worked,
           wouldUse,
@@ -415,11 +410,14 @@ export function TrySheet({
         }),
       });
       const data = await res.json();
-      const xp = data.xpAwarded ?? 125;
+      if (!res.ok) throw new Error(data.error ?? "Feedback could not be saved");
+      const xp = data.xpAwarded;
       setReviewSubmitted(true);
       queueEvent({ type: "review", postId: post.id, value: 1 });
       onTrialCompleted?.(post.id, xp);
       onVerifiedTrial?.(post.id, xp);
+    } catch (error) {
+      setReviewError(error instanceof Error ? error.message : "Feedback could not be saved");
     } finally {
       setSubmittingReview(false);
     }
@@ -447,7 +445,7 @@ export function TrySheet({
         onClick={(e) => {
           if (e.target === dialogRef.current) handleDialogClose();
         }}
-        className="fixed inset-x-0 bottom-0 top-auto sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 z-sheet m-0 w-full sm:max-w-[1040px] max-h-[92dvh] rounded-t-2xl sm:rounded-2xl border border-border bg-surface text-ink shadow-2xl p-0 overflow-hidden flex flex-col"
+        className="fixed inset-x-0 bottom-0 top-auto sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 z-sheet m-0 w-full sm:max-w-[1040px] max-h-[92dvh] rounded-t-2xl sm:rounded-2xl border border-border bg-surface text-ink shadow-2xl p-0 overflow-hidden open:flex flex-col"
       >
         {post && (
           <div
@@ -707,6 +705,7 @@ export function TrySheet({
                     </button>
                   </div>
                 ) : (
+                  <>
                   <form
                     onSubmit={handleSubmitFeedback}
                     className="flex flex-wrap items-center justify-between gap-3"
@@ -759,13 +758,18 @@ export function TrySheet({
                       />
                       <button
                         type="submit"
-                        disabled={submittingReview}
+                        disabled={submittingReview || !runId || status !== "succeeded"}
                         className="rounded-xl bg-sage px-3.5 py-1.5 text-xs font-semibold text-white hover:opacity-95 transition-opacity shrink-0"
                       >
                         {submittingReview ? "Saving..." : "Submit Feedback"}
                       </button>
                     </div>
                   </form>
+                  {(!runId || status !== "succeeded") && (
+                    <p className="text-xs text-muted">Complete a live trial to submit feedback.</p>
+                  )}
+                  {reviewError && <p role="alert" className="text-xs text-crimson">{reviewError}</p>}
+                  </>
                 )}
               </div>
             </div>

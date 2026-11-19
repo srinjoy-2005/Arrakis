@@ -1,12 +1,8 @@
 "use client";
 
 import {
-  SEED_POSTS,
   computeContentHash,
   computeSimHash64,
-  extractTitleStem,
-  hammingDistance64,
-  verifyGitIntegrity,
   type DemoMode,
   type FormFieldSchema,
   type GitInspectionResult,
@@ -15,7 +11,7 @@ import {
 } from "@arrakis/contracts";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   CheckCircleIcon,
   PlayIcon,
@@ -30,34 +26,14 @@ import { InAppBrowser } from "./in-app-browser";
 import { ShareSheet } from "./share-sheet";
 import { TrySheet } from "./try-sheet";
 import { CATEGORIES } from "@/lib/categories";
+import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_SCREENSHOTS, MAX_VIDEO_BYTES, VIDEO_TYPES } from "@/lib/project-media";
 import {
   cn,
   extractYouTubeId,
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
 } from "@/lib/utils";
-
-const SAMPLE_VIDEOS = [
-  {
-    label: "Terminal CLI Demo",
-    videoUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerBlazes.mp4",
-    thumbUrl: "https://images.unsplash.com/photo-1555066931-4365d14bab8c?w=900&auto=format&fit=crop&q=80",
-    durationSec: 45,
-  },
-  {
-    label: "API Workflow Demo",
-    videoUrl: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerEscapes.mp4",
-    thumbUrl: "https://images.unsplash.com/photo-1518770660439-4636190af475?w=900&auto=format&fit=crop&q=80",
-    durationSec: 52,
-  },
-] as const;
-
-const SAMPLE_YOUTUBE_LINKS = [
-  {
-    label: "Sample YouTube Build Pitch",
-    url: "https://www.youtube.com/watch?v=M7lc1UVf-VE",
-  },
-] as const;
+import { VIEWER_ID } from "@/lib/utils";
 
 const DRAFT_STORAGE_KEY = "arrakis_create_post_draft_v2";
 
@@ -73,7 +49,8 @@ export function CreatePostForm() {
   const [createHackModalOpen, setCreateHackModalOpen] = useState(false);
   const [newHackName, setNewHackName] = useState("");
   const [newHackTag, setNewHackTag] = useState("");
-  const [newHackOrganizer, setNewHackOrganizer] = useState("");
+  const [hackStart, setHackStart] = useState("");
+  const [hackEnd, setHackEnd] = useState("");
   const [newHackDesc, setNewHackDesc] = useState("");
   const [newHackWebsite, setNewHackWebsite] = useState("");
   const [creatingHack, setCreatingHack] = useState(false);
@@ -82,14 +59,20 @@ export function CreatePostForm() {
   const [copiedInvite, setCopiedInvite] = useState(false);
 
   // Step 1: Pitch Reel (YouTube link, Upload file, or Sample video)
-  const [videoSourceMode, setVideoSourceMode] = useState<"youtube" | "upload" | "sample">("youtube");
-  const [youtubeInput, setYoutubeInput] = useState("https://www.youtube.com/watch?v=M7lc1UVf-VE");
-  const [videoUrl, setVideoUrl] = useState<string>("https://www.youtube.com/watch?v=M7lc1UVf-VE");
-  const [thumbUrl, setThumbUrl] = useState<string>(
-    "https://i.ytimg.com/vi/M7lc1UVf-VE/hqdefault.jpg"
-  );
-  const [durationSec, setDurationSec] = useState<number>(60);
-  const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
+  const [videoSourceMode, setVideoSourceMode] = useState<"youtube" | "upload">("youtube");
+  const [youtubeInput, setYoutubeInput] = useState("");
+  const [videoFile, setVideoFile] = useState<File | null>(null);
+  const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
+  const [screenshots, setScreenshots] = useState<File[]>([]);
+  const [uploadPreview, setUploadPreview] = useState("");
+  const [thumbnailPreview, setThumbnailPreview] = useState("");
+  const [durationSec, setDurationSec] = useState(0);
+  const uploadedUrls = useRef(new WeakMap<File, string>());
+  const thumbnailInput = useRef<HTMLInputElement>(null);
+  const screenshotsInput = useRef<HTMLInputElement>(null);
+  const videoUrl = videoSourceMode === "upload" ? uploadPreview
+    : extractYouTubeId(youtubeInput) ? youtubeInput.trim() : "";
+  const thumbUrl = thumbnailPreview || getYouTubeThumbnailUrl(videoUrl) || "";
   const [videoError, setVideoError] = useState<string | null>(null);
 
   // Step 2: Problem & Basics
@@ -100,30 +83,14 @@ export function CreatePostForm() {
 
   // Step 3: Live Demo Wiring & Auto-Form Builder
   const [demoMode, setDemoMode] = useState<DemoMode>("container");
-  const [demoTarget, setDemoTarget] = useState("ghcr.io/ritamghosh1/arrakis-demo:latest");
-  const [repoUrl, setRepoUrl] = useState("https://github.com/ritamghosh1/Arrakis");
-  const [sampleCommand, setSampleCommand] = useState("run-tool --format json");
-  const [formSchema, setFormSchema] = useState<FormFieldSchema[]>([
-    {
-      name: "input_text",
-      label: "Input Text or Payload",
-      type: "text",
-      required: true,
-      placeholder: "Paste sample input...",
-      defaultValue: "Sample project input for live test",
-    },
-    {
-      name: "output_mode",
-      label: "Output Format",
-      type: "select",
-      required: true,
-      options: ["json", "markdown", "summary"],
-      defaultValue: "json",
-    },
-  ]);
+  const [demoTarget, setDemoTarget] = useState("");
+  const [repoUrl, setRepoUrl] = useState("");
+  const [sampleCommand, setSampleCommand] = useState("");
+  const [formSchema, setFormSchema] = useState<FormFieldSchema[]>([]);
 
   // Git Integrity & Plagiarism Checker simulation states
   const [gitInspection, setGitInspection] = useState<GitInspectionResult | null>(null);
+  const [gitError, setGitError] = useState<string | null>(null);
   const [isScanningGit, setIsScanningGit] = useState(false);
   const [gitUploadedFileName, setGitUploadedFileName] = useState<string | null>(null);
   const [showFileHashes, setShowFileHashes] = useState(false);
@@ -167,6 +134,10 @@ export function CreatePostForm() {
   async function handleCreateHackathonSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (!newHackName.trim() || creatingHack) return;
+    if (!hackStart || !hackEnd || new Date(hackEnd) <= new Date(hackStart)) {
+      setHackModalError("Enter a start date and a later end date.");
+      return;
+    }
     setCreatingHack(true);
     setHackModalError(null);
     try {
@@ -176,7 +147,8 @@ export function CreatePostForm() {
         body: JSON.stringify({
           name: newHackName.trim(),
           tag: newHackTag.trim() || undefined,
-          organizerName: newHackOrganizer.trim() || undefined,
+          startDate: new Date(hackStart).toISOString(),
+          endDate: new Date(hackEnd).toISOString(),
           description: newHackDesc.trim() || undefined,
           websiteUrl: newHackWebsite.trim() || undefined,
         }),
@@ -218,12 +190,6 @@ export function CreatePostForm() {
       if (draft.demoTarget) setDemoTarget(draft.demoTarget);
       if (draft.youtubeInput) {
         setYoutubeInput(draft.youtubeInput);
-        const ytId = extractYouTubeId(draft.youtubeInput);
-        if (ytId) {
-          setVideoSourceMode("youtube");
-          setVideoUrl(draft.youtubeInput);
-          setThumbUrl(`https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`);
-        }
       }
     } catch {
       // Ignore draft parse error
@@ -251,45 +217,66 @@ export function CreatePostForm() {
     }
   }
 
-  function handleYouTubeUrlChange(nextUrl: string) {
-    setYoutubeInput(nextUrl);
-    setVideoError(null);
-    const ytId = extractYouTubeId(nextUrl);
-    if (ytId) {
-      setVideoUrl(nextUrl.trim());
-      setThumbUrl(
-        getYouTubeThumbnailUrl(nextUrl) ?? `https://i.ytimg.com/vi/${ytId}/hqdefault.jpg`
-      );
-      setUploadedFileName(null);
-    } else if (nextUrl.trim().length > 0) {
-      setVideoError("Please enter a valid YouTube link (youtube.com/watch?v=... or youtu.be/...)");
-    }
-  }
-
-  function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setVideoError(null);
-
-    if (!file.type.startsWith("video/")) {
-      setVideoError("Please select an MP4 or WebM video file.");
+  useEffect(() => {
+    if (!videoFile) {
+      setUploadPreview("");
       return;
     }
+    const url = URL.createObjectURL(videoFile);
+    setUploadPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [videoFile]);
 
-    const objectUrl = URL.createObjectURL(file);
-    const probe = document.createElement("video");
-    probe.preload = "metadata";
-    probe.onloadedmetadata = () => {
-      const sec = Math.round(probe.duration || 45);
-      if (sec > 120) {
-        setVideoError("Pitch videos should be under 2 minutes.");
-      } else {
-        setDurationSec(sec);
-        setVideoUrl(objectUrl);
-        setUploadedFileName(file.name);
-      }
-    };
-    probe.src = objectUrl;
+  useEffect(() => {
+    if (!thumbnailFile) {
+      setThumbnailPreview("");
+      return;
+    }
+    const url = URL.createObjectURL(thumbnailFile);
+    setThumbnailPreview(url);
+    return () => URL.revokeObjectURL(url);
+  }, [thumbnailFile]);
+
+  function handleYouTubeUrlChange(nextUrl: string) {
+    setYoutubeInput(nextUrl);
+    setVideoError(nextUrl.trim() && !extractYouTubeId(nextUrl) ? "Enter a valid YouTube link." : null);
+  }
+
+  function selectVideo(file: File | null) {
+    setDurationSec(0);
+    if (file && (!VIDEO_TYPES.some(type => type === file.type) || !file.size || file.size > MAX_VIDEO_BYTES)) {
+      setVideoFile(null);
+      setVideoError("Choose an MP4 or WebM video up to 40 MiB.");
+      return false;
+    }
+    setVideoFile(file);
+    setVideoError(null);
+    return true;
+  }
+
+  function selectImages(files: File[], thumbnail: boolean) {
+    const valid = files.length <= MAX_SCREENSHOTS && files.every(file =>
+      IMAGE_TYPES.some(type => type === file.type) && file.size > 0 && file.size <= MAX_IMAGE_BYTES);
+    if (thumbnail) setThumbnailFile(valid ? files[0] ?? null : null);
+    else setScreenshots(valid ? files : []);
+    setVideoError(valid ? null : "Choose up to eight JPEG, PNG, or WebP images, each up to 5 MiB.");
+    return valid;
+  }
+
+  async function uploadMedia(file: File): Promise<string> {
+    const savedUrl = uploadedUrls.current.get(file);
+    if (savedUrl) return savedUrl;
+    const res = await fetch("/api/project-media", {
+      method: "POST",
+      headers: { "Content-Type": file.type },
+      body: file,
+    });
+    const data = await res.json().catch(() => null);
+    if (!res.ok || typeof data?.url !== "string") {
+      throw new Error(data?.error ?? `Could not upload ${file.name}.`);
+    }
+    uploadedUrls.current.set(file, data.url);
+    return data.url;
   }
 
   function handleAddField() {
@@ -322,6 +309,7 @@ export function CreatePostForm() {
       return;
     }
     setIsScanningGit(true);
+    setGitError(null);
     try {
       const res = await fetch("/api/git-verify", {
         method: "POST",
@@ -337,19 +325,15 @@ export function CreatePostForm() {
         }),
       });
       const data = await res.json();
-      if (data?.result) {
+      if (res.ok && data?.result) {
         setGitInspection(data.result);
       } else {
-        const local = verifyGitIntegrity(targetUrl, {
-          gitFileName: fileName || gitUploadedFileName || undefined,
-        });
-        setGitInspection(local);
+        setGitInspection(null);
+        setGitError("Repository verification is unavailable.");
       }
     } catch {
-      const local = verifyGitIntegrity(targetUrl, {
-        gitFileName: fileName || gitUploadedFileName || undefined,
-      });
-      setGitInspection(local);
+      setGitInspection(null);
+      setGitError("Repository verification is unavailable.");
     } finally {
       setIsScanningGit(false);
     }
@@ -365,6 +349,15 @@ export function CreatePostForm() {
   async function handlePublish(e?: React.SyntheticEvent) {
     e?.preventDefault();
     if (publishing) return;
+    if (videoSourceMode === "upload" ? !videoFile : !videoUrl) {
+      setPublishError("Add a pitch video or YouTube link in Step 1.");
+      return;
+    }
+
+    if (!title.trim() || !problemStatement.trim() || !demoTarget.trim()) {
+      setPublishError("Add a title, problem statement, and demo target before publishing.");
+      return;
+    }
 
     setPublishing(true);
     setPublishError(null);
@@ -388,7 +381,7 @@ export function CreatePostForm() {
         tags.push("flagged-duplicate");
       }
 
-      let normalizedTarget = demoTarget.trim() || "https://example.com";
+      let normalizedTarget = demoTarget.trim();
       if (
         demoMode === "web" &&
         !normalizedTarget.startsWith("http://") &&
@@ -397,19 +390,23 @@ export function CreatePostForm() {
         normalizedTarget = `https://${normalizedTarget}`;
       }
 
+      const finalVideoUrl = videoSourceMode === "upload" && videoFile ? await uploadMedia(videoFile) : videoUrl;
+      const finalThumbUrl = thumbnailFile ? await uploadMedia(thumbnailFile) : getYouTubeThumbnailUrl(finalVideoUrl);
+      const screenshotUrls: string[] = [];
+      for (const screenshot of screenshots) screenshotUrls.push(await uploadMedia(screenshot));
+
       const res = await fetch("/api/posts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          authorId: "usr_ritam",
-          title: title.trim() || "Untitled Build",
-          problemStatement:
-            problemStatement.trim() ||
-            "Helps developers automate repetitive workflows directly from the browser.",
+          authorId: VIEWER_ID,
+          title: title.trim(),
+          problemStatement: problemStatement.trim(),
           category,
-          videoUrl,
-          thumbUrl,
-          durationSec,
+          videoUrl: finalVideoUrl,
+          thumbUrl: finalThumbUrl || undefined,
+          screenshotUrls,
+          durationSec: videoSourceMode === "upload" ? durationSec : 0,
           demo: {
             mode: demoMode,
             target: normalizedTarget,
@@ -439,8 +436,8 @@ export function CreatePostForm() {
       } else {
         setPublishError(data?.error ?? "Could not publish build. Please check your fields.");
       }
-    } catch {
-      setPublishError("Network error while publishing build. Please try again.");
+    } catch (error) {
+      setPublishError(error instanceof Error ? error.message : "Could not publish the project.");
     } finally {
       setPublishing(false);
     }
@@ -450,7 +447,7 @@ export function CreatePostForm() {
 
   const normalizedPreviewTarget = (() => {
     const raw = demoTarget.trim();
-    if (!raw) return demoMode === "web" ? "https://example.com" : "ghcr.io/ritamghosh1/arrakis-demo:latest";
+    if (!raw) return "";
     if (demoMode === "web" && !raw.startsWith("http://") && !raw.startsWith("https://")) {
       return `https://${raw}`;
     }
@@ -459,18 +456,18 @@ export function CreatePostForm() {
 
   const draftPreviewPost: Post = {
     id: "post_draft_preview",
-    authorId: "usr_ritam",
+    authorId: VIEWER_ID,
     author: {
-      id: "usr_ritam",
-      handle: "ritam",
-      displayName: "Ritam Ghosh",
-      avatarUrl: "https://api.dicebear.com/9.x/shapes/svg?seed=ritam",
-      verifiedUtility: true,
+      id: VIEWER_ID,
+      handle: "you",
+      displayName: "You",
+      avatarUrl: "",
+      verifiedUtility: false,
     },
     title: title.trim() || "Untitled Build",
     problemStatement:
       problemStatement.trim() ||
-      "Helps developers automate repetitive workflows directly from the browser.",
+      "Add the problem your build solves.",
     category,
     videoUrl,
     thumbUrl,
@@ -486,16 +483,16 @@ export function CreatePostForm() {
       .split(",")
       .map((t) => t.trim().toLowerCase().replace(/^#/, ""))
       .filter(Boolean),
-    indexingStatus: "ready",
-    stats: { views: 1, tries: 1, upvotes: 1, trialUpvotes: 1, comments: 0 },
+    indexingStatus: "pending",
+    stats: { views: 0, tries: 0, upvotes: 0, trialUpvotes: 0, comments: 0 },
     health: {
-      uptimePct: 99.8,
-      p50LatencyMs: 120,
-      p95LatencyMs: 240,
+      uptimePct: 0,
+      p50LatencyMs: 0,
+      p95LatencyMs: 0,
       crashRate: 0,
-      verifiedUtility: true,
+      verifiedUtility: false,
     },
-    postScore: 48.0,
+    postScore: 0,
     hackathonId: selectedHackathon?.id,
     hackathonName: selectedHackathon?.name,
     createdAt: new Date().toISOString(),
@@ -512,12 +509,6 @@ export function CreatePostForm() {
     tags: draftPreviewPost.tags,
   });
   const liveSimHashHex = liveSimHashObj.toString(16).padStart(16, "0");
-  const liveTitleStem = extractTitleStem(draftPreviewPost.title);
-  const matchingCatalogPost = SEED_POSTS.find((existing) => {
-    if (computeContentHash(existing) === liveContentHash) return true;
-    if (liveTitleStem.length >= 4 && extractTitleStem(existing.title) === liveTitleStem) return true;
-    return hammingDistance64(computeSimHash64(existing), liveSimHashObj) <= 3;
-  });
 
   if (publishedPost) {
     return (
@@ -829,19 +820,31 @@ export function CreatePostForm() {
                     />
                   </div>
 
-                  <div className="space-y-1">
-                    <label htmlFor="hack-organizer" className="text-xs font-bold text-ink">
-                      Organizer / Organization
-                    </label>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <label className="space-y-1 text-xs font-bold text-ink">
+                    <span>Starts (local time)</span>
                     <input
-                      id="hack-organizer"
-                      type="text"
-                      placeholder="e.g. Cal AI Club"
-                      value={newHackOrganizer}
-                      onChange={(e) => setNewHackOrganizer(e.target.value)}
-                      className="w-full rounded-xl border border-border bg-dune/40 px-3 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                      type="datetime-local"
+                      required
+                      value={hackStart}
+                      onChange={(e) => { setHackStart(e.target.value); setHackModalError(null); }}
+                      className="block w-full rounded-xl border border-border bg-dune/40 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent"
                     />
-                  </div>
+                  </label>
+                  <label className="space-y-1 text-xs font-bold text-ink">
+                    <span>Ends (local time)</span>
+                    <input
+                      type="datetime-local"
+                      required
+                      value={hackEnd}
+                      onChange={(e) => { setHackEnd(e.target.value); setHackModalError(null); }}
+                      aria-invalid={Boolean(hackStart && hackEnd && new Date(hackEnd) <= new Date(hackStart))}
+                      aria-describedby={hackModalError ? "hack-form-error" : undefined}
+                      className="block w-full rounded-xl border border-border bg-dune/40 px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-accent"
+                    />
+                  </label>
                 </div>
 
                 <div className="space-y-1">
@@ -873,7 +876,7 @@ export function CreatePostForm() {
                 </div>
 
                 {hackModalError && (
-                  <p className="text-xs font-semibold text-crimson">{hackModalError}</p>
+                  <p id="hack-form-error" role="alert" className="text-xs font-semibold text-crimson">{hackModalError}</p>
                 )}
 
                 <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-border">
@@ -947,7 +950,7 @@ export function CreatePostForm() {
                   Step 1 · Add Your Pitch Video
                 </h2>
                 <p className="text-xs text-muted mt-0.5">
-                  Paste a YouTube link, upload an MP4/WebM video file, or pick a sample demo video.
+                  Use a YouTube link or select a video file.
                 </p>
               </div>
 
@@ -957,8 +960,9 @@ export function CreatePostForm() {
                   type="button"
                   onClick={() => {
                     setVideoSourceMode("youtube");
-                    if (youtubeInput) handleYouTubeUrlChange(youtubeInput);
+                    handleYouTubeUrlChange(youtubeInput);
                   }}
+                  aria-pressed={videoSourceMode === "youtube"}
                   className={cn(
                     "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
                     videoSourceMode === "youtube"
@@ -970,7 +974,8 @@ export function CreatePostForm() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setVideoSourceMode("upload")}
+                  onClick={() => { setVideoSourceMode("upload"); setVideoError(null); }}
+                  aria-pressed={videoSourceMode === "upload"}
                   className={cn(
                     "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
                     videoSourceMode === "upload"
@@ -978,23 +983,7 @@ export function CreatePostForm() {
                       : "text-muted hover:text-ink"
                   )}
                 >
-                  Upload Video
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setVideoSourceMode("sample");
-                    setVideoUrl(SAMPLE_VIDEOS[0].videoUrl);
-                    setThumbUrl(SAMPLE_VIDEOS[0].thumbUrl);
-                  }}
-                  className={cn(
-                    "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                    videoSourceMode === "sample"
-                      ? "bg-ink text-dune shadow-sm"
-                      : "text-muted hover:text-ink"
-                  )}
-                >
-                  Sample Reel
+                  Upload video
                 </button>
               </div>
             </div>
@@ -1027,80 +1016,73 @@ export function CreatePostForm() {
                       </p>
                     </div>
 
-                    <div className="space-y-2 pt-1">
-                      <span className="block text-xs font-semibold text-muted">
-                        Quick example link:
-                      </span>
-                      {SAMPLE_YOUTUBE_LINKS.map((item) => (
-                        <button
-                          key={item.url}
-                          type="button"
-                          onClick={() => handleYouTubeUrlChange(item.url)}
-                          className="w-full flex items-center justify-between rounded-xl border border-border bg-surface px-3 py-2 text-xs font-medium text-ink hover:border-ink/40 transition-colors"
-                        >
-                          <span className="flex items-center gap-2 truncate">
-                            <PlayIcon className="size-3.5 text-accent shrink-0" />
-                            <span className="truncate">{item.label}</span>
-                          </span>
-                          <span className="text-accent font-semibold shrink-0">Use Link</span>
-                        </button>
-                      ))}
-                    </div>
                   </div>
                 )}
 
                 {videoSourceMode === "upload" && (
                   <label
                     htmlFor="pitch-video-file"
-                    className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-dune/50 p-8 text-center cursor-pointer hover:border-accent transition-colors"
+                    className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-border bg-dune/50 p-8 text-center cursor-pointer hover:border-accent focus-within:outline-2 focus-within:outline-accent transition-colors"
                   >
                     <UploadCloudIcon className="size-9 text-accent mb-2.5" />
                     <span className="text-sm font-semibold text-ink">
-                      {uploadedFileName ? uploadedFileName : "Click to select an MP4 or WebM file"}
+                      {videoFile ? videoFile.name : "Click to select an MP4 or WebM file"}
                     </span>
                     <span className="text-xs text-muted mt-1">
-                      Short demo showing the problem and your working solution
+                      MP4 or WebM, up to 40 MiB
                     </span>
                     <input
                       id="pitch-video-file"
                       type="file"
-                      accept="video/mp4,video/webm,video/quicktime"
-                      onChange={handleFileUpload}
+                      accept={VIDEO_TYPES.join(",")}
+                      onChange={(e) => {
+                        const file = e.currentTarget.files?.[0] ?? null;
+                        if (!selectVideo(file)) e.currentTarget.value = "";
+                      }}
                       className="sr-only"
                     />
                   </label>
                 )}
 
-                {videoSourceMode === "sample" && (
-                  <div className="space-y-2.5">
-                    <span className="block text-xs font-semibold text-muted">
-                      Choose a sample pitch video:
-                    </span>
-                    {SAMPLE_VIDEOS.map((sample) => (
-                      <button
-                        key={sample.videoUrl}
-                        type="button"
-                        onClick={() => {
-                          setVideoUrl(sample.videoUrl);
-                          setThumbUrl(sample.thumbUrl);
-                          setDurationSec(sample.durationSec);
-                        }}
-                        className={cn(
-                          "w-full flex items-center justify-between rounded-xl border p-3.5 text-left transition-colors",
-                          videoUrl === sample.videoUrl
-                            ? "border-ink bg-dune font-semibold text-ink"
-                            : "border-border bg-surface text-muted hover:text-ink"
-                        )}
-                      >
-                        <span className="flex items-center gap-2.5 text-sm">
-                          <PlayIcon className="size-4 text-accent" />
-                          <span>{sample.label}</span>
-                        </span>
-                        <span className="text-xs text-muted">Select</span>
-                      </button>
-                    ))}
-                  </div>
-                )}
+                <div className="space-y-1">
+                  <label htmlFor="pitch-thumbnail" className="block text-sm font-semibold">Custom thumbnail</label>
+                  <input ref={thumbnailInput} id="pitch-thumbnail" type="file" accept={IMAGE_TYPES.join(",")} aria-describedby="pitch-thumbnail-help"
+                    onChange={(e) => {
+                      if (!selectImages(Array.from(e.currentTarget.files ?? []), true)) e.currentTarget.value = "";
+                    }} />
+                  <p id="pitch-thumbnail-help" className="text-xs text-muted">
+                    JPEG, PNG, or WebP, up to 5 MiB. Leave empty to use the YouTube thumbnail.
+                  </p>
+                  {thumbnailFile && (
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span className="break-all">{thumbnailFile.name}</span>
+                      <button type="button" className="underline" onClick={() => {
+                        setThumbnailFile(null);
+                        if (thumbnailInput.current) thumbnailInput.current.value = "";
+                      }}>Clear thumbnail</button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="space-y-1">
+                  <label htmlFor="project-screenshots" className="block text-sm font-semibold">Screenshot gallery</label>
+                  <input ref={screenshotsInput} id="project-screenshots" type="file" multiple accept={IMAGE_TYPES.join(",")} aria-describedby="project-screenshots-help"
+                    onChange={(e) => {
+                      if (!selectImages(Array.from(e.currentTarget.files ?? []), false)) e.currentTarget.value = "";
+                    }} />
+                  <p id="project-screenshots-help" className="text-xs text-muted">
+                    Up to eight JPEG, PNG, or WebP images, each up to 5 MiB.
+                  </p>
+                  {screenshots.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <span>{screenshots.length} selected</span>
+                      <button type="button" className="underline" onClick={() => {
+                        setScreenshots([]);
+                        if (screenshotsInput.current) screenshotsInput.current.value = "";
+                      }}>Clear screenshots</button>
+                    </div>
+                  )}
+                </div>
 
                 {videoError && (
                   <p role="alert" className="rounded-xl bg-crimson/10 px-3.5 py-2.5 text-xs font-semibold text-crimson">
@@ -1121,15 +1103,23 @@ export function CreatePostForm() {
                       allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                       allowFullScreen
                     />
-                  ) : (
+                  ) : videoUrl ? (
                     <video
                       key={videoUrl}
                       src={videoUrl}
-                      poster={thumbUrl}
+                      poster={thumbUrl || undefined}
+                      onLoadedMetadata={(e) => {
+                        const seconds = e.currentTarget.duration;
+                        if (videoSourceMode === "upload" && Number.isFinite(seconds)) setDurationSec(Math.ceil(seconds));
+                      }}
                       controls
                       playsInline
                       className="h-full w-full object-cover"
                     />
+                  ) : (
+                    <p className="grid h-full place-items-center p-4 text-center text-sm text-dune">
+                      Add a video to see a preview.
+                    </p>
                   )}
                 </div>
               </div>
@@ -1227,16 +1217,8 @@ export function CreatePostForm() {
               {/* Live Deduplication Fingerprint Check */}
               <div className="rounded-xl border border-border bg-dune/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2">
-                  <span
-                    className={cn(
-                      "size-2 rounded-full shrink-0",
-                      matchingCatalogPost ? "bg-amber" : "bg-sage"
-                    )}
-                  />
                   <span className="font-semibold text-ink">
-                    {matchingCatalogPost
-                      ? `Near-duplicate of "${matchingCatalogPost.title}" — publishing will merge/update idempotently`
-                      : "Unique Build Fingerprint (Verified by 64-bit ContentHash + LSH SimHash)"}
+                    Build fingerprint; the database checks for duplicates when you publish.
                   </span>
                 </div>
                 <span className="font-mono text-[11px] text-muted">
@@ -1418,6 +1400,7 @@ export function CreatePostForm() {
                   </div>
                 </div>
               )}
+              {gitError && <p role="alert" className="text-xs text-crimson">{gitError}</p>}
 
               {!isScanningGit && gitInspection && (
                 <div className="space-y-3">
@@ -1734,14 +1717,18 @@ export function CreatePostForm() {
                     allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
                     allowFullScreen
                   />
-                ) : (
+                ) : videoUrl ? (
                   <video
                     src={videoUrl}
-                    poster={thumbUrl}
+                    poster={thumbUrl || undefined}
                     controls
                     playsInline
                     className="h-full w-full object-cover"
                   />
+                ) : (
+                  <p className="grid h-full place-items-center p-4 text-center text-sm text-dune">
+                    Add a video in Step 1 to see a preview.
+                  </p>
                 )}
               </div>
             )}

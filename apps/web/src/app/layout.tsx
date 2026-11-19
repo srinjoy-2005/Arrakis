@@ -7,6 +7,7 @@ export const metadata: Metadata = {
   description:
     "Discover indie and student tools by the problem they solve, try them in one tap inside an ephemeral container sandbox, and earn Scout XP.",
   applicationName: "Arrakis",
+  manifest: "/manifest.webmanifest",
   icons: {
     icon: "/icon.svg",
   },

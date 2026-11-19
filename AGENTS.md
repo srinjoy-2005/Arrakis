@@ -11,8 +11,8 @@ Two developers work **in parallel**. Never edit the other's owned paths without 
 | Owner | Pillars | Paths |
 |-------|---------|-------|
 | **Dev A (Ritam)** | 1. UI · 4. Ranking & Leaderboard | `apps/web/**`, `services/scoring/**` |
-| **Dev B (Srinjoy)** | 2. Recommendation (FastAPI) · 3. Containerization | `services/recommender/**`, `services/sandbox/**`, `infra/**` |
-| **Shared** | API contracts, Drizzle DB schema & mocks | `packages/contracts/**` (PR + both approve) |
+| **Dev B (Srinjoy)** | 2. Recommendation (FastAPI) · 3. Containerization | `services/recommender/**`, `services/sandbox/**`, future `infra/**` |
+| **Shared** | API contracts & Drizzle DB schema | `packages/contracts/**` (PR + both approve) |
 
 ## Skills to Use (mandatory)
 Located in `.agents/skills/` (ui-skills) and the global modern-web-guidance plugin.
@@ -32,7 +32,7 @@ Located in `.agents/skills/` (ui-skills) and the global modern-web-guidance plug
 
 ## Engineering Rules
 - TypeScript strict. Shared types only from `packages/contracts`.
-- API-first: change the contract → mock it → implement. Each service ships with a **mock mode** (`MOCK=1`) returning seeded data so the other dev is never blocked.
+- API-first: change the contract, then implement against persistent data. Unfinished services return explicit unavailable responses; runtime seeded mock mode is retired.
 - Small PRs (<400 lines), branch names `a/<topic>` or `b/<topic>`, rebase on `main` daily, squash merge.
 - Commit style: `feat(feed): ...`, `fix(sandbox): ...`.
 - No secrets in git. Use `.env.local`; keep `.env.example` current.
@@ -44,7 +44,7 @@ Located in `.agents/skills/` (ui-skills) and the global modern-web-guidance plug
 - Validate all uploads (type, size ≤ limit); never trust URLs — SSRF-guard the proxy (block private IP ranges).
 
 ## Definition of Done
-- Works in mock mode **and** against real services.
+- Works against real services; unfinished integrations return explicit unavailable responses.
 - Lint + typecheck + unit tests pass; one e2e happy-path for the feature.
 - `fixing-accessibility` checklist run on any UI change.
 - TODOS.md ticked; PLANS.md updated if scope changed.

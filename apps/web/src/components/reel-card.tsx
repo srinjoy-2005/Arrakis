@@ -35,9 +35,9 @@ export function ReelCard({ item, isActive, onTry, onShare }: ReelCardProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const ytEmbedUrl = getYouTubeEmbedUrl(post.videoUrl);
 
-  const [upvoted, setUpvoted] = useState(Boolean(item.viewerState?.upvoted));
-  const [upvoteCount, setUpvoteCount] = useState(post.stats.upvotes);
-  const [saved, setSaved] = useState(Boolean(item.viewerState?.saved));
+  const upvoted = Boolean(item.viewerState?.upvoted);
+  const upvoteCount = post.stats.upvotes;
+  const saved = Boolean(item.viewerState?.saved);
   const [following, setFollowing] = useState(Boolean(item.viewerState?.followingAuthor));
   const [muted, setMuted] = useState(true);
   const [paused, setPaused] = useState(false);
@@ -71,22 +71,14 @@ export function ReelCard({ item, isActive, onTry, onShare }: ReelCardProps) {
     };
   }, [isActive, post.id]);
 
-  function handleToggleUpvote() {
-    const next = !upvoted;
-    setUpvoted(next);
-    setUpvoteCount((c) => (next ? c + 1 : Math.max(0, c - 1)));
-    if (next) {
-      queueEvent({ type: "upvote", postId: post.id, value: item.viewerState?.tried ? 3 : 1 });
-    }
-  }
-
   async function handleToggleFollow() {
     const next = !following;
     setFollowing(next);
     try {
-      await fetch(`/api/follow/${encodeURIComponent(post.author.id)}`, {
+      const response = await fetch(`/api/follow/${encodeURIComponent(post.author.id)}`, {
         method: next ? "POST" : "DELETE",
       });
+      if (!response.ok) throw new Error("follow_write_failed");
     } catch {
       setFollowing(!next);
     }
@@ -209,8 +201,9 @@ export function ReelCard({ item, isActive, onTry, onShare }: ReelCardProps) {
         <div className="flex flex-col items-center gap-0.5">
           <button
             type="button"
-            onClick={handleToggleUpvote}
-            aria-label={upvoted ? "Remove upvote" : "Upvote project"}
+            disabled
+            title="Upvotes require the new interaction schema"
+            aria-label="Upvotes unavailable"
             aria-pressed={upvoted}
             className={cn(
               "grid size-10 sm:size-11 place-items-center rounded-full shadow-sm transition-transform active:scale-95",
@@ -242,8 +235,9 @@ export function ReelCard({ item, isActive, onTry, onShare }: ReelCardProps) {
         <div className="flex flex-col items-center gap-0.5">
           <button
             type="button"
-            onClick={() => setSaved((s) => !s)}
-            aria-label={saved ? "Remove bookmark" : "Bookmark project"}
+            disabled
+            title="Bookmarks require the new interaction schema"
+            aria-label="Bookmarks unavailable"
             aria-pressed={saved}
             className={cn(
               "grid size-10 sm:size-11 place-items-center rounded-full shadow-sm transition-transform active:scale-95",

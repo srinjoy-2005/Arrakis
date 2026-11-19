@@ -24,10 +24,10 @@ export async function POST(req: NextRequest) {
   const user_id =
     typeof body.user_id === "string" && body.user_id.trim()
       ? body.user_id.trim()
-      : "usr_ritam";
+      : "";
 
-  if (!project_id) {
-    return NextResponse.json({ error: "missing_project_id" }, { status: 400 });
+  if (!project_id || !user_id) {
+    return NextResponse.json({ error: "project_id_and_user_id_required" }, { status: 400 });
   }
 
   const payload: TelemetryPayload = {
@@ -56,8 +56,5 @@ export async function POST(req: NextRequest) {
     ok: true,
     run_tier: result.run_tier,
     tag_delta: result.tag_delta,
-    popularity_score: result.updated_post?.popularityScore ?? null,
-    usability_score: result.updated_post?.usabilityScore ?? null,
-    daily_leaderboard_score: result.updated_post?.dailyLeaderboardScore ?? null,
   });
 }

@@ -118,6 +118,7 @@ export interface Post {
   category: string;
   videoUrl: string;
   thumbUrl: string;
+  screenshotUrls?: string[];
   durationSec: number;
   demo: DemoConfig;
   tags: string[];
@@ -309,6 +310,7 @@ export interface UploadPostInput {
   category: string;
   videoUrl: string;
   thumbUrl?: string;
+  screenshotUrls?: string[];
   durationSec: number;
   demo: DemoConfig;
   tags: string[];

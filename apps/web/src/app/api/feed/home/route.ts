@@ -6,7 +6,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const sp = req.nextUrl.searchParams;
   const mode = sp.get("mode") === "following" ? "following" : "for_you";
-  const userId = sp.get("userId") ?? process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "usr_ritam";
+  const userId = sp.get("userId") ?? process.env.NEXT_PUBLIC_DEFAULT_USER_ID;
+  if (!userId) return NextResponse.json({ error: "user_id_required" }, { status: 400 });
   try {
     const feed = await fetchHomeFeed(userId, mode, sp.get("cursor"));
     return NextResponse.json(feed);

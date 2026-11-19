@@ -17,8 +17,13 @@ export async function GET(req: NextRequest) {
       : "builders";
   const period: LeaderboardPeriod =
     periodParam === "24h" || periodParam === "all" ? periodParam : "7d";
-  const viewerId = sp.get("userId") ?? process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "usr_ritam";
+  const viewerId = sp.get("userId") ?? process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "";
 
-  const data = await fetchLeaderboard(type, period, viewerId);
-  return NextResponse.json(data);
+  try {
+    const data = await fetchLeaderboard(type, period, viewerId);
+    return NextResponse.json(data);
+  } catch (error) {
+    console.error("[leaderboard] database unavailable", error);
+    return NextResponse.json({ error: "leaderboard_unavailable" }, { status: 503 });
+  }
 }

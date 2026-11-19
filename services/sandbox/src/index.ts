@@ -1,8 +1,7 @@
 import { type IncomingMessage, type ServerResponse, createServer } from "node:http";
-import { createMockTrialRun, getMockTrialStreamEvents } from "@arrakis/contracts";
 
 const PORT = Number(process.env.SANDBOX_PORT ?? 4002);
-const DRIVER = process.env.SANDBOX_DRIVER ?? "mock";
+const DRIVER = process.env.SANDBOX_DRIVER ?? "unconfigured";
 
 const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   res.setHeader("Access-Control-Allow-Origin", "*");
@@ -18,43 +17,24 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   const url = new URL(req.url ?? "/", `http://localhost:${PORT}`);
 
   if (req.method === "GET" && url.pathname === "/healthz") {
-    res.writeHead(200, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ status: "ok", service: "sandbox", driver: DRIVER }));
+    res.writeHead(503, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ status: "unavailable", service: "sandbox", driver: DRIVER }));
     return;
   }
 
   // POST /try/:postId
   const tryMatch = url.pathname.match(/^\/try\/([^/]+)$/);
   if (req.method === "POST" && tryMatch) {
-    const postId = decodeURIComponent(tryMatch[1]!);
-    const run = createMockTrialRun("usr_ritam", postId, `http://localhost:${PORT}`);
-    res.writeHead(201, { "Content-Type": "application/json" });
-    res.end(JSON.stringify(run));
+    res.writeHead(503, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "sandbox_driver_not_implemented" }));
     return;
   }
 
   // GET /try/:runId/stream (SSE)
   const streamMatch = url.pathname.match(/^\/try\/([^/]+)\/stream$/);
   if (req.method === "GET" && streamMatch) {
-    const runId = decodeURIComponent(streamMatch[1]!);
-    const postId = url.searchParams.get("postId") ?? "post_resume_json";
-    res.writeHead(200, {
-      "Content-Type": "text/event-stream",
-      "Cache-Control": "no-cache, no-transform",
-      Connection: "keep-alive",
-    });
-
-    const events = getMockTrialStreamEvents(runId, postId);
-    events.forEach((evt, i) => {
-      setTimeout(() => {
-        if (!res.writableEnded) {
-          res.write(`event: ${evt.type}\ndata: ${JSON.stringify(evt)}\n\n`);
-          if (i === events.length - 1) {
-            res.end();
-          }
-        }
-      }, i * 180);
-    });
+    res.writeHead(503, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({ error: "sandbox_stream_not_implemented" }));
     return;
   }
 

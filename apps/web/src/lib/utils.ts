@@ -9,7 +9,7 @@ export function compact(n: number): string {
   return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
 
-export const VIEWER_ID = process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "usr_ritam";
+export const VIEWER_ID = process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "";
 
 /**
  * Extracts an 11-character YouTube video ID from standard watch, short, youtu.be, or embed URLs.
