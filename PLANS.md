@@ -22,4 +22,6 @@ Start with likes and recency in the feed. Evaluate new signals independently usi
 
 ## Try and reviews
 
+Publish starts with web app links and supports desktop download links. Container demos and streamed interfaces are planned for a later release.
+
 Keep Try clicks distinct from verified trial outcomes. Build the isolated runner and persist the outcome before allowing structured reviews or awarding trial XP. Follow the sandbox limits and URL validation requirements in [AGENTS.md](./AGENTS.md).

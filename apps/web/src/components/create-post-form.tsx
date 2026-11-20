@@ -1,11 +1,6 @@
 "use client";
 
 import {
-  computeContentHash,
-  computeSimHash64,
-  type DemoMode,
-  type FormFieldSchema,
-  type GitInspectionResult,
   type Hackathon,
   type Post,
 } from "@arrakis/contracts";
@@ -18,13 +13,10 @@ import {
   PlusSquareIcon,
   ShareIcon,
   SparklesIcon,
-  TerminalIcon,
-  TrashIcon,
   UploadCloudIcon,
 } from "./icons";
 import { InAppBrowser } from "./in-app-browser";
 import { ShareSheet } from "./share-sheet";
-import { TrySheet } from "./try-sheet";
 import { CATEGORIES } from "@/lib/categories";
 import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_SCREENSHOTS, MAX_VIDEO_BYTES, VIDEO_TYPES } from "@/lib/project-media";
 import {
@@ -36,6 +28,22 @@ import {
 import { VIEWER_ID } from "@/lib/utils";
 
 const DRAFT_STORAGE_KEY = "arrakis_create_post_draft_v2";
+const DEMO_TYPES = [
+  { id: "web", label: "Web App", description: "Link to your live website." },
+  { id: "handoff", label: "Desktop App", description: "Link to a download or release page." },
+] as const;
+
+function toDemoUrl(input: string): string | null {
+  const target = input.trim();
+  if (!target) return null;
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(target) ? target : `https://${target}`);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password
+      ? url.href : null;
+  } catch {
+    return null;
+  }
+}
 
 export function CreatePostForm() {
   const searchParams = useSearchParams();
@@ -58,7 +66,7 @@ export function CreatePostForm() {
   const [generatedDynamicLink, setGeneratedDynamicLink] = useState<string | null>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
 
-  // Step 1: Pitch Reel (YouTube link, Upload file, or Sample video)
+  // Step 1: Pitch video (YouTube link or upload)
   const [videoSourceMode, setVideoSourceMode] = useState<"youtube" | "upload">("youtube");
   const [youtubeInput, setYoutubeInput] = useState("");
   const [videoFile, setVideoFile] = useState<File | null>(null);
@@ -81,32 +89,17 @@ export function CreatePostForm() {
   const [category, setCategory] = useState<string>(CATEGORIES[0]);
   const [tagsInput, setTagsInput] = useState("cli, automation, devtools");
 
-  // Step 3: Live Demo Wiring & Auto-Form Builder
-  const [demoMode, setDemoMode] = useState<DemoMode>("container");
+  // Step 3: Demo link
+  const [demoMode, setDemoMode] = useState<(typeof DEMO_TYPES)[number]["id"]>("web");
   const [demoTarget, setDemoTarget] = useState("");
   const [repoUrl, setRepoUrl] = useState("");
-  const [sampleCommand, setSampleCommand] = useState("");
-  const [formSchema, setFormSchema] = useState<FormFieldSchema[]>([]);
-
-  // Git Integrity & Plagiarism Checker simulation states
-  const [gitInspection, setGitInspection] = useState<GitInspectionResult | null>(null);
-  const [gitError, setGitError] = useState<string | null>(null);
-  const [isScanningGit, setIsScanningGit] = useState(false);
-  const [gitUploadedFileName, setGitUploadedFileName] = useState<string | null>(null);
-  const [showFileHashes, setShowFileHashes] = useState(false);
+  const [demoError, setDemoError] = useState<string | null>(null);
 
   // Step 4: Review & Publish
-  const [reviewPreviewTab, setReviewPreviewTab] = useState<"browser" | "video">("browser");
+  const [reviewPreviewTab, setReviewPreviewTab] = useState<"browser" | "video">("video");
   const [publishing, setPublishing] = useState(false);
   const [publishError, setPublishError] = useState<string | null>(null);
   const [publishedPost, setPublishedPost] = useState<Post | null>(null);
-  const [publishDedupeInfo, setPublishDedupeInfo] = useState<{
-    status: "merged_existing" | "unique_new";
-    matchedPostId?: string;
-    contentHash: string;
-    simHash: string;
-  } | null>(null);
-  const [activeTryPost, setActiveTryPost] = useState<Post | null>(null);
   const [activeSharePost, setActiveSharePost] = useState<Post | null>(null);
   const [draftSavedNotice, setDraftSavedNotice] = useState(false);
 
@@ -186,8 +179,11 @@ export function CreatePostForm() {
       if (draft.problemStatement) setProblemStatement(draft.problemStatement);
       if (draft.category) setCategory(draft.category);
       if (draft.tagsInput) setTagsInput(draft.tagsInput);
-      if (draft.demoMode) setDemoMode(draft.demoMode);
-      if (draft.demoTarget) setDemoTarget(draft.demoTarget);
+      if (draft.demoMode === "web" || draft.demoMode === "handoff") {
+        setDemoMode(draft.demoMode);
+        if (typeof draft.demoTarget === "string") setDemoTarget(draft.demoTarget);
+      }
+      if (typeof draft.repoUrl === "string") setRepoUrl(draft.repoUrl);
       if (draft.youtubeInput) {
         setYoutubeInput(draft.youtubeInput);
       }
@@ -207,6 +203,7 @@ export function CreatePostForm() {
           tagsInput,
           demoMode,
           demoTarget,
+          repoUrl,
           youtubeInput,
         })
       );
@@ -279,83 +276,22 @@ export function CreatePostForm() {
     return data.url;
   }
 
-  function handleAddField() {
-    const idx = formSchema.length + 1;
-    setFormSchema((prev) => [
-      ...prev,
-      {
-        name: `param_${idx}`,
-        label: `Input Parameter ${idx}`,
-        type: "text",
-        required: false,
-        placeholder: "Enter value...",
-        defaultValue: "",
-      },
-    ]);
-  }
-
-  function handleUpdateField(index: number, patch: Partial<FormFieldSchema>) {
-    setFormSchema((prev) => prev.map((f, i) => (i === index ? { ...f, ...patch } : f)));
-  }
-
-  function handleRemoveField(index: number) {
-    setFormSchema((prev) => prev.filter((_, i) => i !== index));
-  }
-
-  async function triggerGitScan(urlOverride?: string, fileName?: string) {
-    const targetUrl = urlOverride !== undefined ? urlOverride : repoUrl;
-    if (!targetUrl.trim() && !fileName) {
-      setGitInspection(null);
-      return;
-    }
-    setIsScanningGit(true);
-    setGitError(null);
-    try {
-      const res = await fetch("/api/git-verify", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          repoUrl: targetUrl,
-          gitFileName: fileName || gitUploadedFileName || undefined,
-          register: false,
-          projectMeta: {
-            title: title.trim() || "Untitled Build",
-            authorHandle: "developer",
-          },
-        }),
-      });
-      const data = await res.json();
-      if (res.ok && data?.result) {
-        setGitInspection(data.result);
-      } else {
-        setGitInspection(null);
-        setGitError("Repository verification is unavailable.");
-      }
-    } catch {
-      setGitInspection(null);
-      setGitError("Repository verification is unavailable.");
-    } finally {
-      setIsScanningGit(false);
-    }
-  }
-
-  function handleGitFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setGitUploadedFileName(file.name);
-    triggerGitScan(repoUrl, file.name);
-  }
-
-  async function handlePublish(e?: React.SyntheticEvent) {
-    e?.preventDefault();
+  async function handlePublish(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (publishing) return;
     if (videoSourceMode === "upload" ? !videoFile : !videoUrl) {
       setPublishError("Add a pitch video or YouTube link in Step 1.");
       return;
     }
 
-    if (!title.trim() || !problemStatement.trim() || !demoTarget.trim()) {
-      setPublishError("Add a title, problem statement, and demo target before publishing.");
+    if (!title.trim() || !problemStatement.trim()) {
+      setPublishError("Add a title and problem statement in Step 2.");
+      return;
+    }
+
+    const demoUrl = toDemoUrl(demoTarget);
+    if (!demoUrl) {
+      setPublishError("Add a valid website or download URL in Step 3.");
       return;
     }
 
@@ -373,21 +309,6 @@ export function CreatePostForm() {
         if (selectedHackathon.tag && !tags.includes(selectedHackathon.tag)) {
           tags.push(selectedHackathon.tag);
         }
-      }
-
-      const isDuplicateFlagged = Boolean(gitInspection?.isFlagged);
-      const gitCommitSha = gitInspection?.commitSha;
-      if (isDuplicateFlagged && !tags.includes("flagged-duplicate")) {
-        tags.push("flagged-duplicate");
-      }
-
-      let normalizedTarget = demoTarget.trim();
-      if (
-        demoMode === "web" &&
-        !normalizedTarget.startsWith("http://") &&
-        !normalizedTarget.startsWith("https://")
-      ) {
-        normalizedTarget = `https://${normalizedTarget}`;
       }
 
       const finalVideoUrl = videoSourceMode === "upload" && videoFile ? await uploadMedia(videoFile) : videoUrl;
@@ -409,29 +330,19 @@ export function CreatePostForm() {
           durationSec: videoSourceMode === "upload" ? durationSec : 0,
           demo: {
             mode: demoMode,
-            target: normalizedTarget,
+            target: demoUrl,
             repoUrl: repoUrl.trim() || undefined,
-            repoSha: gitCommitSha,
-            isDuplicateFlagged,
-            duplicateOf: gitInspection?.matchedProject?.title,
-            sampleCommand: sampleCommand.trim() || undefined,
-            formSchema,
           },
           tags: tags.length > 0 ? tags : ["devtools", "utility"],
           hackathonId: selectedHackathon?.id,
           hackathonName: selectedHackathon?.name,
-          isDuplicateFlagged,
-          gitCommitSha,
         }),
       });
 
       const data = await res.json();
       const created: Post | null = data?.post ?? (data?.id ? (data as Post) : null);
-      if (created) {
+      if (res.ok && created) {
         localStorage.removeItem(DRAFT_STORAGE_KEY);
-        if (data?.deduplication) {
-          setPublishDedupeInfo(data.deduplication);
-        }
         setPublishedPost(created);
       } else {
         setPublishError(data?.error ?? "Could not publish build. Please check your fields.");
@@ -445,15 +356,7 @@ export function CreatePostForm() {
 
   const ytEmbedUrl = getYouTubeEmbedUrl(videoUrl);
 
-  const normalizedPreviewTarget = (() => {
-    const raw = demoTarget.trim();
-    if (!raw) return "";
-    if (demoMode === "web" && !raw.startsWith("http://") && !raw.startsWith("https://")) {
-      return `https://${raw}`;
-    }
-    return raw;
-  })();
-
+  const normalizedPreviewTarget = toDemoUrl(demoTarget);
   const draftPreviewPost: Post = {
     id: "post_draft_preview",
     authorId: VIEWER_ID,
@@ -474,10 +377,8 @@ export function CreatePostForm() {
     durationSec,
     demo: {
       mode: demoMode,
-      target: normalizedPreviewTarget,
+      target: normalizedPreviewTarget ?? "",
       repoUrl: repoUrl.trim() || undefined,
-      sampleCommand: sampleCommand.trim() || undefined,
-      formSchema,
     },
     tags: tagsInput
       .split(",")
@@ -498,18 +399,6 @@ export function CreatePostForm() {
     createdAt: new Date().toISOString(),
   };
 
-  const liveContentHash = computeContentHash({
-    title: draftPreviewPost.title,
-    problemStatement: draftPreviewPost.problemStatement,
-  });
-  const liveSimHashObj = computeSimHash64({
-    title: draftPreviewPost.title,
-    problemStatement: draftPreviewPost.problemStatement,
-    category: draftPreviewPost.category,
-    tags: draftPreviewPost.tags,
-  });
-  const liveSimHashHex = liveSimHashObj.toString(16).padStart(16, "0");
-
   if (publishedPost) {
     return (
       <div className="mx-auto max-w-[1000px] px-4 sm:px-6 py-8 space-y-6">
@@ -521,9 +410,7 @@ export function CreatePostForm() {
               </span>
               <div className="space-y-1">
                 <span className="text-xs font-bold uppercase tracking-wider text-sage">
-                  {publishDedupeInfo?.status === "merged_existing"
-                    ? "Published & Deduplicated (Updated Existing Build)"
-                    : "Published Live · Unique Build Verified"}
+                  Published
                 </span>
                 <h1 className="font-display text-2xl font-bold text-ink">{publishedPost.title}</h1>
                 <p className="text-sm text-muted">
@@ -531,18 +418,6 @@ export function CreatePostForm() {
                 </p>
               </div>
             </div>
-
-            {Boolean(publishedPost.isDuplicateFlagged || gitInspection?.isFlagged) && (
-              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 text-xs text-rose-900 space-y-1">
-                <span className="font-bold flex items-center gap-1.5 text-rose-800">
-                  <span>⚠️</span>
-                  <span>Flagged as Duplicate Repository</span>
-                </span>
-                <p>
-                  This project has been flagged because its Git repository SHA matches an earlier submission ({gitInspection?.matchedProject?.title || "existing build"}). Hackathon judges and community reviewers will see this flag.
-                </p>
-              </div>
-            )}
 
             <div className="flex flex-wrap items-center gap-2">
               <Link
@@ -561,15 +436,6 @@ export function CreatePostForm() {
 
               <button
                 type="button"
-                onClick={() => setActiveTryPost(publishedPost)}
-                className="inline-flex items-center gap-2 rounded-xl border border-border bg-surface px-3.5 py-2.5 text-xs font-semibold text-ink hover:bg-dune transition-colors"
-              >
-                <TerminalIcon className="size-4 text-accent" />
-                <span>Full-Screen Sandbox</span>
-              </button>
-
-              <button
-                type="button"
                 onClick={() => setActiveSharePost(publishedPost)}
                 className="inline-flex items-center gap-2 rounded-xl border border-border bg-dune px-3.5 py-2.5 text-xs font-semibold text-ink hover:bg-border/40 transition-colors"
               >
@@ -585,32 +451,8 @@ export function CreatePostForm() {
               </Link>
             </div>
           </div>
-
-          {/* Deduplication & Vector Indexing Verification Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-dune/60 px-4 py-2.5 text-xs">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="font-semibold text-sage">
-                {publishDedupeInfo?.status === "merged_existing"
-                  ? "✓ Write-Time Dedupe: Merged into canonical post (0 duplicate rows)"
-                  : "✓ Write-Time Dedupe: Verified unique across catalog"}
-              </span>
-              <span className="font-mono text-[11px] text-muted">
-                FNV-1a: 0x{(publishDedupeInfo?.contentHash ?? liveContentHash).slice(0, 12)}
-              </span>
-              <span className="font-mono text-[11px] text-muted">
-                SimHash64: 0x{(publishDedupeInfo?.simHash ?? liveSimHashHex).slice(0, 12)}
-              </span>
-            </div>
-            <span className="rounded-md bg-surface px-2.5 py-0.5 font-mono text-[11px] text-ink border border-border">
-              16-d pgvector indexed
-            </span>
-          </div>
-
-          {/* Live In-App Browser Preview right on Published confirmation */}
-          <InAppBrowser post={publishedPost} className="min-h-[480px]" />
         </div>
 
-        <TrySheet post={activeTryPost} onClose={() => setActiveTryPost(null)} />
         <ShareSheet post={activeSharePost} onClose={() => setActiveSharePost(null)} />
       </div>
     );
@@ -619,7 +461,7 @@ export function CreatePostForm() {
   const STEPS = [
     { num: 1, title: "Pitch Video" },
     { num: 2, title: "Problem & Info" },
-    { num: 3, title: "Live Demo Setup" },
+    { num: 3, title: "Demo Link" },
     { num: 4, title: "Review & Publish" },
   ] as const;
 
@@ -632,7 +474,7 @@ export function CreatePostForm() {
             Publish a Build
           </h1>
           <p className="text-sm text-muted mt-0.5">
-            Share a short pitch video or YouTube link paired with a live interactive demo.
+            Share a short video and a link to your web or desktop app.
           </p>
         </div>
 
@@ -1214,17 +1056,7 @@ export function CreatePostForm() {
                 </div>
               </div>
 
-              {/* Live Deduplication Fingerprint Check */}
-              <div className="rounded-xl border border-border bg-dune/60 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2">
-                  <span className="font-semibold text-ink">
-                    Build fingerprint; the database checks for duplicates when you publish.
-                  </span>
-                </div>
-                <span className="font-mono text-[11px] text-muted">
-                  Hash: 0x{liveContentHash.slice(0, 10)} · SimHash: 0x{liveSimHashHex.slice(0, 10)}
-                </span>
-              </div>
+
             </div>
 
             <div className="flex items-center justify-between pt-3 border-t border-border">
@@ -1240,359 +1072,95 @@ export function CreatePostForm() {
                 onClick={() => setStep(3)}
                 className="rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-dune hover:bg-ink/90 transition-colors"
               >
-                Continue to Live Demo Setup →
+                Continue to Demo Link →
               </button>
             </div>
           </div>
         )}
 
-        {/* STEP 3: LIVE DEMO WIRING & INTERACTIVE INPUT BUILDER */}
         {step === 3 && (
-          <div className="space-y-6">
-            <div>
-              <h2 className="font-display text-lg font-bold text-ink">
-                Step 3 · Configure the Try-It Live Demo
-              </h2>
-              <p className="text-xs text-muted mt-0.5">
-                Let viewers test your project right inside the feed without installing anything.
-              </p>
-            </div>
+          <form className="space-y-6" onSubmit={(event) => {
+            event.preventDefault();
+            if (!normalizedPreviewTarget) {
+              setDemoError("Enter a valid HTTP or HTTPS URL.");
+              return;
+            }
+            setStep(4);
+          }}>
+            <fieldset className="space-y-3">
+              <legend className="font-display text-lg font-bold text-ink">Demo link</legend>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {DEMO_TYPES.map((type) => (
+                  <label key={type.id} className={cn(
+                    "flex cursor-pointer items-start gap-3 rounded-xl border p-3",
+                    demoMode === type.id ? "border-ink bg-dune" : "border-border bg-surface",
+                  )}>
+                    <input
+                      className="mt-0.5 size-4 shrink-0 accent-ink"
+                      type="radio"
+                      name="demo-type"
+                      value={type.id}
+                      checked={demoMode === type.id}
+                      onChange={() => {
+                        setDemoMode(type.id);
+                        setDemoError(null);
+                        setReviewPreviewTab("video");
+                      }}
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold text-ink">{type.label}</span>
+                      <span className="block text-xs text-muted">{type.description}</span>
+                    </span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
 
-            {/* Mode Cards */}
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-              {(
-                [
-                  { id: "container", label: "Container / CLI", desc: "Docker image" },
-                  { id: "api", label: "API Endpoint", desc: "HTTP JSON endpoint" },
-                  { id: "web", label: "Web App", desc: "Interactive web preview" },
-                  { id: "handoff", label: "Desktop App", desc: "Send link to laptop" },
-                ] as const
-              ).map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => {
-                    setDemoMode(m.id);
-                    if (
-                      m.id === "web" &&
-                      demoTarget === "ghcr.io/ritamghosh1/arrakis-demo:latest"
-                    ) {
-                      setDemoTarget("https://example.com");
-                    }
-                  }}
-                  className={cn(
-                    "rounded-xl border p-3 text-left transition-colors",
-                    demoMode === m.id
-                      ? "border-ink bg-ink text-dune"
-                      : "border-border bg-dune/50 text-ink hover:border-ink/40"
-                  )}
-                >
-                  <span className="block text-xs font-bold">{m.label}</span>
-                  <span
-                    className={cn(
-                      "block text-[11px] mt-0.5",
-                      demoMode === m.id ? "text-dune/75" : "text-muted"
-                    )}
-                  >
-                    {m.desc}
-                  </span>
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div className="space-y-1.5">
                 <label htmlFor="demo-target" className="block text-xs font-bold text-ink">
-                  {demoMode === "container"
-                    ? "Container Image"
-                    : demoMode === "api"
-                    ? "API Endpoint URL"
-                    : "Web / Project URL (In-App Browser Link)"}
+                  {demoMode === "web" ? "Live website URL" : "Download or release URL"}
                 </label>
                 <input
                   id="demo-target"
                   type="text"
-                  placeholder={
-                    demoMode === "web"
-                      ? "https://your-project.vercel.app"
-                      : "ghcr.io/ritamghosh1/arrakis-demo:latest"
-                  }
+                  inputMode="url"
+                  required
+                  placeholder={demoMode === "web" ? "https://your-project.com" : "https://your-project.com/download"}
                   value={demoTarget}
-                  onChange={(e) => setDemoTarget(e.target.value)}
-                  className="w-full rounded-xl border border-border bg-surface px-3.5 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                  onChange={(event) => {
+                    setDemoTarget(event.target.value);
+                    setDemoError(null);
+                  }}
+                  aria-invalid={Boolean(demoError)}
+                  aria-describedby={demoError ? "demo-target-error" : undefined}
+                  className="w-full rounded-xl border border-border bg-surface px-3.5 py-2 text-sm text-ink"
                 />
+                {demoError && <p id="demo-target-error" role="alert" className="text-xs text-crimson">{demoError}</p>}
               </div>
-
               <div className="space-y-1.5">
-                <label htmlFor="demo-repo" className="block text-xs font-bold text-ink">
-                  GitHub Repository (optional)
-                </label>
+                <label htmlFor="demo-repo" className="block text-xs font-bold text-ink">Repository URL (optional)</label>
                 <input
                   id="demo-repo"
                   type="url"
                   value={repoUrl}
-                  onChange={(e) => {
-                    const next = e.target.value;
-                    setRepoUrl(next);
-                    triggerGitScan(next);
-                  }}
-                  className="w-full rounded-xl border border-border bg-surface px-3.5 py-2 text-sm text-ink focus:border-accent focus:outline-none"
+                  onChange={(event) => setRepoUrl(event.target.value)}
+                  className="w-full rounded-xl border border-border bg-surface px-3.5 py-2 text-sm text-ink"
                 />
               </div>
             </div>
 
-            {/* Git Tree & Plagiarism Integrity Verification Simulator */}
-            <div className="rounded-2xl border border-border bg-dune/60 p-4 sm:p-5 space-y-3.5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <span className="flex size-7 items-center justify-center rounded-lg bg-ink text-dune text-xs font-mono font-bold">
-                    git
-                  </span>
-                  <div>
-                    <h3 className="font-display text-sm font-bold text-ink">
-                      Git Tree &amp; Plagiarism Integrity Check
-                    </h3>
-                    <p className="text-xs text-muted">
-                      Inspects .git commit history to calculate file-by-file SHAs and detect duplicate codebases in DB.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <label
-                    htmlFor="git-file-upload"
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-border bg-surface px-3 py-1.5 text-xs font-semibold text-ink hover:border-ink/40 cursor-pointer transition-colors"
-                  >
-                    <span>📁 Inspect .git Bundle</span>
-                    <input
-                      id="git-file-upload"
-                      type="file"
-                      accept=".git,application/x-git-bundle,.zip,.tar.gz"
-                      onChange={handleGitFileUpload}
-                      className="sr-only"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    onClick={() => triggerGitScan(repoUrl)}
-                    disabled={isScanningGit}
-                    className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-3.5 py-1.5 text-xs font-semibold text-dune hover:bg-ink/90 disabled:opacity-50 transition-colors"
-                  >
-                    <SparklesIcon className="size-3.5" />
-                    <span>{isScanningGit ? "Calculating SHAs..." : "Scan & Verify Git SHA"}</span>
-                  </button>
-                </div>
-              </div>
-
-              {gitUploadedFileName && (
-                <div className="text-xs font-mono text-muted bg-surface rounded-lg px-2.5 py-1 border border-border inline-block">
-                  Inspecting file: {gitUploadedFileName}
-                </div>
-              )}
-
-              {/* Status Display */}
-              {isScanningGit && (
-                <div className="rounded-xl border border-border bg-surface p-4 flex items-center gap-3">
-                  <div className="size-4 rounded-full border-2 border-accent border-t-transparent animate-spin" />
-                  <div className="text-xs space-y-0.5">
-                    <p className="font-semibold text-ink">Traversing .git commit history &amp; DAG...</p>
-                    <p className="text-muted font-mono">Computing Git object SHAs for blobs and tree hashes...</p>
-                  </div>
-                </div>
-              )}
-              {gitError && <p role="alert" className="text-xs text-crimson">{gitError}</p>}
-
-              {!isScanningGit && gitInspection && (
-                <div className="space-y-3">
-                  {gitInspection.isFlagged ? (
-                    <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3.5 sm:p-4 text-xs text-rose-900 space-y-2">
-                      <div className="flex items-center gap-2 font-bold text-rose-800">
-                        <span className="text-sm">⚠️</span>
-                        <span>Duplicate Repository Detected / Flagged for Review</span>
-                      </div>
-                      <p>
-                        The calculated Git tree SHA for this repository matches an already published submission in the database:
-                      </p>
-                      <div className="rounded-lg bg-surface/80 p-2.5 border border-rose-300 font-mono text-[11px] text-ink space-y-1">
-                        <div>
-                          <strong>Matched Project:</strong> {gitInspection.matchedProject?.title} (@{gitInspection.matchedProject?.authorHandle})
-                        </div>
-                        <div>
-                          <strong>Repo URL:</strong> {gitInspection.matchedProject?.repoUrl}
-                        </div>
-                        <div>
-                          <strong>Git SHA:</strong> {gitInspection.commitSha}
-                        </div>
-                      </div>
-                      <p className="text-[11px] text-rose-800">
-                        {gitInspection.flagReason || "Flagged: Identical repository URL and commit history hash detected."}
-                      </p>
-                    </div>
-                  ) : (
-                    <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3.5 text-xs text-emerald-900 space-y-1.5">
-                      <div className="flex items-center gap-2 font-bold text-emerald-800">
-                        <span className="text-sm">✅</span>
-                        <span>Repository Integrity Verified — Unique Submission</span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 font-mono text-[11px] text-emerald-800">
-                        <span>Commit SHA: {gitInspection.commitSha.slice(0, 12)}...</span>
-                        <span>Tree SHA: {gitInspection.treeSha.slice(0, 10)}...</span>
-                        <span>Status: 0 matches in DB registry</span>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* File-by-file Git SHA viewer */}
-                  <div className="rounded-xl border border-border bg-surface overflow-hidden text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setShowFileHashes((prev) => !prev)}
-                      className="w-full flex items-center justify-between p-3 text-left font-semibold text-ink hover:bg-dune/40 transition-colors"
-                    >
-                      <span className="flex items-center gap-2">
-                        <TerminalIcon className="size-3.5 text-accent" />
-                        <span>Calculated File-by-File Git SHAs ({gitInspection.files.length} tracked objects)</span>
-                      </span>
-                      <span className="text-[11px] text-muted">
-                        {showFileHashes ? "Hide details ▲" : "View file SHAs ▼"}
-                      </span>
-                    </button>
-
-                    {showFileHashes && (
-                      <div className="border-t border-border p-3 space-y-2 bg-ink/95 text-dune font-mono text-[11px] max-h-60 overflow-y-auto">
-                        <div className="text-muted-soft text-[10px] pb-1 border-b border-border/20">
-                          # Simulated `git ls-tree -r --stage HEAD`
-                        </div>
-                        {gitInspection.files.map((file) => (
-                          <div key={file.path} className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 py-0.5">
-                            <span className="text-dune font-bold truncate">{file.path}</span>
-                            <div className="flex items-center gap-2 text-[10px] text-dune/70 shrink-0">
-                              <span className="text-accent-soft font-mono">blob {file.blobSha.slice(0, 10)}...</span>
-                              <span className="text-muted-soft">({file.sizeBytes} B)</span>
-                            </div>
-                          </div>
-                        ))}
-                        <div className="pt-2 border-t border-border/20 text-[10px] text-accent-soft flex items-center justify-between">
-                          <span>HEAD commit: {gitInspection.commitSha.slice(0, 20)}...</span>
-                          <span>tree: {gitInspection.treeSha.slice(0, 10)}</span>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Live In-App Browser Preview in Step 3 */}
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold text-ink">
-                  Live In-App Browser Preview ({normalizedPreviewTarget})
-                </span>
-                <span className="text-[11px] text-muted">
-                  Updates live as you enter your URL
-                </span>
-              </div>
-              <InAppBrowser post={draftPreviewPost} className="min-h-[380px]" />
-            </div>
-
-            {/* Zero-Code Input Builder */}
-            <div className="rounded-2xl border border-border bg-dune/50 p-4 space-y-3.5">
-              <div className="flex items-center justify-between">
-                <div>
-                  <h3 className="font-display text-sm font-bold text-ink">
-                    Interactive Demo Inputs
-                  </h3>
-                  <p className="text-xs text-muted">
-                    Fields shown to users when they click &ldquo;Try Live Demo&rdquo;
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleAddField}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-ink px-3 py-1.5 text-xs font-semibold text-dune"
-                >
-                  <PlusSquareIcon className="size-3.5" />
-                  <span>Add Field</span>
-                </button>
-              </div>
-
-              <div className="space-y-2.5">
-                {formSchema.map((field, idx) => (
-                  <div
-                    key={idx}
-                    className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-center rounded-xl border border-border bg-surface p-3"
-                  >
-                    <input
-                      type="text"
-                      aria-label="Field label"
-                      placeholder="Field label"
-                      value={field.label}
-                      onChange={(e) =>
-                        handleUpdateField(idx, {
-                          label: e.target.value,
-                          name: e.target.value
-                            .toLowerCase()
-                            .replace(/[^a-z0-9]+/g, "_")
-                            .replace(/^_|_$/g, ""),
-                        })
-                      }
-                      className="sm:col-span-4 rounded-lg border border-border bg-dune/40 px-2.5 py-1.5 text-xs text-ink"
-                    />
-                    <select
-                      aria-label="Field type"
-                      value={field.type}
-                      onChange={(e) =>
-                        handleUpdateField(idx, {
-                          type: e.target.value as FormFieldSchema["type"],
-                        })
-                      }
-                      className="sm:col-span-3 rounded-lg border border-border bg-dune/40 px-2.5 py-1.5 text-xs text-ink"
-                    >
-                      <option value="text">Text</option>
-                      <option value="number">Number</option>
-                      <option value="url">URL</option>
-                      <option value="json">JSON</option>
-                      <option value="select">Dropdown</option>
-                    </select>
-                    <input
-                      type="text"
-                      aria-label="Default sample value"
-                      placeholder="Default sample value..."
-                      value={String(field.defaultValue ?? "")}
-                      onChange={(e) => handleUpdateField(idx, { defaultValue: e.target.value })}
-                      className="sm:col-span-4 rounded-lg border border-border bg-dune/40 px-2.5 py-1.5 text-xs text-ink"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveField(idx)}
-                      aria-label={`Remove ${field.label}`}
-                      className="sm:col-span-1 flex items-center justify-center rounded-lg p-1.5 text-muted hover:text-crimson"
-                    >
-                      <TrashIcon className="size-4" />
-                    </button>
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between pt-3 border-t border-border">
-              <button
-                type="button"
-                onClick={() => setStep(2)}
-                className="rounded-xl border border-border bg-dune px-4 py-2.5 text-xs font-semibold text-ink"
-              >
+            <div className="flex items-center justify-between border-t border-border pt-3">
+              <button type="button" onClick={() => setStep(2)}
+                className="rounded-xl border border-border bg-dune px-4 py-2.5 text-xs font-semibold text-ink">
                 ← Back
               </button>
-              <button
-                type="button"
-                onClick={() => setStep(4)}
-                className="rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-dune hover:bg-ink/90 transition-colors"
-              >
+              <button type="submit"
+                className="rounded-xl bg-ink px-5 py-2.5 text-sm font-semibold text-dune hover:bg-ink/90">
                 Review & Publish →
               </button>
             </div>
-          </div>
+          </form>
         )}
 
         {/* STEP 4: CLEAN REVIEW & PUBLISH */}
@@ -1604,82 +1172,48 @@ export function CreatePostForm() {
                   Step 4 · Review & Publish
                 </h2>
                 <p className="text-xs text-muted mt-0.5">
-                  Preview your live In-App Browser experience and project details before publishing.
+                  Check your project details and pitch video before publishing.
                 </p>
               </div>
 
-              <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-dune p-1">
-                <button
-                  type="button"
-                  onClick={() => setReviewPreviewTab("browser")}
-                  className={cn(
-                    "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                    reviewPreviewTab === "browser"
-                      ? "bg-ink text-dune shadow-sm"
-                      : "text-muted hover:text-ink"
-                  )}
-                >
-                  🌐 In-App Browser Preview
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setReviewPreviewTab("video")}
-                  className={cn(
-                    "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
-                    reviewPreviewTab === "video"
-                      ? "bg-ink text-dune shadow-sm"
-                      : "text-muted hover:text-ink"
-                  )}
-                >
-                  🎬 Pitch Video Preview
-                </button>
-              </div>
+              {demoMode === "web" && normalizedPreviewTarget && (
+                <div className="inline-flex items-center gap-1 rounded-xl border border-border bg-dune p-1">
+                  <button
+                    type="button"
+                    aria-pressed={reviewPreviewTab === "browser"}
+                    onClick={() => setReviewPreviewTab("browser")}
+                    className={cn(
+                      "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                      reviewPreviewTab === "browser"
+                        ? "bg-ink text-dune shadow-sm"
+                        : "text-muted hover:text-ink"
+                    )}
+                  >
+                    Website Preview
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={reviewPreviewTab === "video"}
+                    onClick={() => setReviewPreviewTab("video")}
+                    className={cn(
+                      "rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                      reviewPreviewTab === "video"
+                        ? "bg-ink text-dune shadow-sm"
+                        : "text-muted hover:text-ink"
+                    )}
+                  >
+                    Pitch Video
+                  </button>
+                </div>
+              )}
             </div>
 
             {/* Clean Summary Details */}
             <div className="rounded-2xl border border-border bg-dune/60 p-5 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="rounded-md bg-surface px-2.5 py-0.5 text-xs font-semibold text-ink border border-border">
-                    {category}
-                  </span>
-                  <span className="rounded-md bg-accent-soft px-2.5 py-0.5 text-xs font-semibold text-accent capitalize">
-                    {demoMode} Demo
-                  </span>
-                  {selectedHackathon && (
-                    <span className="rounded-md bg-amber-500/20 border border-amber-500/40 px-2.5 py-0.5 text-xs font-bold text-amber-800">
-                      🏆 Built at {selectedHackathon.name}
-                    </span>
-                  )}
-                  {gitInspection?.isFlagged ? (
-                    <span className="rounded-md bg-rose-500/20 border border-rose-500/40 px-2.5 py-0.5 text-xs font-bold text-rose-800 flex items-center gap-1">
-                      ⚠️ Duplicate Git SHA ({gitInspection.matchedProject?.title || "Existing DB Match"})
-                    </span>
-                  ) : gitInspection?.commitSha ? (
-                    <span className="rounded-md bg-emerald-500/15 border border-emerald-500/30 px-2.5 py-0.5 text-xs font-semibold text-emerald-800 flex items-center gap-1">
-                      🛡️ Git SHA: {gitInspection.commitSha.slice(0, 8)} (Verified)
-                    </span>
-                  ) : null}
-                  <span className="rounded-md bg-surface px-2.5 py-0.5 font-mono text-xs text-muted border border-border">
-                    {normalizedPreviewTarget}
-                  </span>
-                </div>
-                <span className="font-mono text-[11px] text-muted">
-                  ContentHash: 0x{liveContentHash.slice(0, 10)} · SimHash64: 0x{liveSimHashHex.slice(0, 10)}
-                </span>
-              </div>
-
-              {gitInspection?.isFlagged && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 p-3 text-xs text-rose-900 space-y-1">
-                  <p className="font-bold flex items-center gap-1.5 text-rose-800">
-                    <span>⚠️</span>
-                    <span>Plagiarism / Duplicate Repository Flag Active</span>
-                  </p>
-                  <p>
-                    Matches project <strong>{gitInspection.matchedProject?.title}</strong> by @{gitInspection.matchedProject?.authorHandle}. Both submissions share identical Git commit SHAs.
-                  </p>
-                </div>
-              )}
+              <p className="text-xs font-semibold text-muted">
+                {demoMode === "web" ? "Web App" : "Desktop App"} · {category}
+                {selectedHackathon ? ` · ${selectedHackathon.name}` : ""}
+              </p>
 
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -1687,25 +1221,21 @@ export function CreatePostForm() {
                     {title.trim() || "Untitled Build"}
                   </h3>
                   <p className="text-sm text-muted mt-1">
-                    {problemStatement.trim() ||
-                      "Helps developers automate repetitive workflows directly from the browser."}
+                    {problemStatement.trim() || "Add the problem your build solves."}
                   </p>
                 </div>
 
-                <button
-                  type="submit"
-                  onClick={handlePublish}
-                  disabled={publishing}
-                  className="inline-flex items-center gap-2 rounded-xl bg-accent px-5 py-2.5 text-xs font-semibold text-white hover:bg-accent-hover disabled:opacity-60 transition-colors shadow-sm shrink-0"
-                >
-                  <SparklesIcon className="size-3.5" />
-                  <span>{publishing ? "Publishing..." : "Publish Build Now"}</span>
-                </button>
+                {normalizedPreviewTarget && (
+                  <a href={normalizedPreviewTarget} target="_blank" rel="noreferrer"
+                    className="text-sm font-semibold text-accent underline underline-offset-4">
+                    {demoMode === "web" ? "Open website" : "Open download page"}
+                  </a>
+                )}
               </div>
             </div>
 
             {/* Live Preview Stage */}
-            {reviewPreviewTab === "browser" ? (
+            {demoMode === "web" && normalizedPreviewTarget && reviewPreviewTab === "browser" ? (
               <InAppBrowser post={draftPreviewPost} className="min-h-[440px]" />
             ) : (
               <div className="rounded-2xl border border-border bg-ink overflow-hidden aspect-[16/10] max-w-[680px]">

@@ -9,6 +9,7 @@
 - [ ] Verify publish and other browser flows against the Supabase development database.
 - [ ] Wire durable likes, threaded comments, and bookmarks to the UI.
 - [x] Add local browser uploads for videos, thumbnails, and screenshot galleries.
+- [x] Simplify Publish to Web App and Desktop App links.
 - [ ] Verify file uploads against the configured Storage bucket and add authorization and media deletion.
 
 ## Identity and permissions
