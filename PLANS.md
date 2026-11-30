@@ -18,6 +18,8 @@ Keep videos in Supabase Storage and reference them by bucket and object key. Sta
 
 ## Recommendations and rewards
 
+Use the separate local admin console in `admin-console/` on port 3333 to inspect stored per-post events before choosing new recommendation signals. Keep its queries read-only and distinguish observed engagement from verified trials. Remote admin access requires authentication before deployment.
+
 Start with likes and recency in the feed. Evaluate new signals independently using actual interactions. Add finer event details such as impressions or watch progress as needed. Record reward grants in the ledger with a source event and a uniqueness rule.
 
 ## Try and reviews

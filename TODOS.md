@@ -18,6 +18,7 @@
 - [x] Add local browser uploads for videos, thumbnails, and screenshot galleries.
 - [x] Simplify Publish to Web App and Desktop App links.
 - [ ] Verify authenticated file uploads against the configured Storage bucket and add media deletion.
+- [x] Add a repeatable Storage bucket setup command with configuration and upload/read/delete verification.
 
 ## Identity and permissions
 
@@ -29,6 +30,7 @@
 ## Try, recommendations, and rewards
 
 - [x] Store Try clicks and project interaction events.
+- [x] Add a separate local admin console on port 3333 for per-post interaction summaries and event inspection.
 - [ ] Implement the isolated demo runner and persist verified trial outcomes.
 - [ ] Enable reviews tied to completed trials.
 - [ ] Add recommendation signals and evaluate ordering against real interaction data.

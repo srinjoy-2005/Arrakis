@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Arrakis · Interaction console</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#post-detail">Skip to post details</a>
+  <header class="masthead">
+    <div class="brand"><span class="mark" aria-hidden="true">A</span><div><strong>Arrakis</strong><span>Interaction console</span></div></div>
+    <span class="badge">Local admin · Read only</span>
+  </header>
+  <main>
+    <div class="heading"><div><p class="eyebrow">Understand what happens after discovery</p><h1>Every post. Every signal.</h1><p class="muted">Explore the interactions already stored in Arrakis.</p></div>
+      <div class="toolbar"><label for="period">Event window<select id="period"><option value="24h">Last 24 hours</option><option value="7d" selected>Last 7 days</option><option value="30d">Last 30 days</option><option value="all">All time</option></select></label><button id="refresh" type="button">Refresh data</button></div>
+    </div>
+    <p id="status" role="status">Connecting to the database…</p>
+    <p id="error" role="alert" hidden></p>
+    <section id="overview" class="metrics" aria-label="Activity totals"></section>
+    <details class="coverage"><summary>How to read these signals</summary><div class="coverage-grid">
+      <p><strong>Signed-in activity only.</strong> Anonymous browsing is not recorded. Distinct people are distinct event actors per post, not unique visitors across the app.</p>
+      <p><strong>Views ≠ video watches.</strong> Views are active feed-card visits lasting roughly two seconds. Dwell may include background time and open overlays. Detail-page visits are not included.</p>
+      <p><strong>Try attempts ≠ preview opens.</strong> The current Try event is emitted by the CLI/API Run form. Web preview opens and external-tab clicks are not recorded as Try events.</p>
+      <p><strong>Previews ≠ verified trials.</strong> Preview records are sent on sheet exit. Interaction bursts and dwell are estimates; health is a browser-reported preflight result, not uptime. No preview records means unknown.</p>
+      <p><strong>Feedback is optional.</strong> Works great and Buggy are exit responses. Run tiers are engagement heuristics. Neither is proof that a task was completed.</p>
+      <p><strong>Delivery is best effort.</strong> Some events may be missing. Current likes and comments are lifetime state; event counts use the selected window. These signals do not yet personalize the feed.</p>
+    </div></details>
+    <div class="workspace">
+      <section class="panel post-list" aria-labelledby="posts-title"><div class="panel-heading"><div><p class="eyebrow">Post directory</p><h2 id="posts-title">Find a project</h2></div><span id="post-count" class="muted"></span></div>
+        <label class="search-label" for="search">Search title, builder, or category<input id="search" type="search" placeholder="Search projects…" autocomplete="off"></label>
+        <label class="sort-label" for="sort">Sort posts<select id="sort"><option value="events">Most activity</option><option value="views">Most views</option><option value="previews">Most preview records</option><option value="newest">Newest posts</option></select></label>
+        <div id="posts" class="posts"></div>
+      </section>
+      <section id="post-detail" class="detail" aria-label="Selected post interactions" tabindex="-1"><div class="panel empty"><h2>Select a post</h2><p>Its signals and event history will appear here.</p></div></section>
+    </div>
+  </main>
+  <footer>Arrakis / Admin console <span>Stored events, with their limits made visible.</span></footer>
+</body>
+</html>

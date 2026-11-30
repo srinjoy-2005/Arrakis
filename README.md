@@ -20,7 +20,9 @@ Set `ARRAKIS_ORIGIN` to the exact HTTPS origin of your deployment (without a tra
 
 Publish accepts a YouTube link or an MP4 or WebM upload up to 40 MiB. You can add a custom thumbnail and up to eight screenshots as JPEG, PNG, or WebP files up to 5 MiB each. YouTube supplies the thumbnail when you leave it blank.
 
-For uploads, set `SUPABASE_URL` to the project HTTPS URL and `SUPABASE_SECRET_KEY` to a server-side secret from the Supabase dashboard. Set `SUPABASE_STORAGE_BUCKET` to your public bucket name if it differs from `post-media`. Allow the listed formats and sizes on the bucket. Sign in before uploading. Postgres stores the URLs and Supabase Storage holds the files.
+For uploads, set `SUPABASE_URL` to the project HTTPS URL and `SUPABASE_SECRET_KEY` to a server-side `sb_secret_` key from the Supabase dashboard in `apps/web/.env.local`. Set `SUPABASE_STORAGE_BUCKET` if the bucket name differs from `post-media`, then run `npm run storage:setup`. The command creates a public bucket with a 40 MiB limit and allows only MP4, WebM, JPEG, PNG, and WebP. It verifies configuration, uploads and publicly downloads a tiny test image, then deletes it. Re-running verifies an existing bucket without changing its settings; a configuration mismatch fails explicitly.
+
+Uploads go through the app's authenticated API, which checks file contents and enforces the lower 5 MiB image limit. Keep the secret key server-side; no browser write policies are needed for this custom-session flow. Public media URLs are accessible to anyone with the link. Restart the development server after adding the env settings. Postgres stores the URLs and Supabase Storage holds the files.
 
 ## Current features
 
@@ -31,9 +33,12 @@ For uploads, set `SUPABASE_URL` to the project HTTPS URL and `SUPABASE_SECRET_KE
 
 ## Repository layout
 
+For a separate local view of stored per-post interactions, run `npm run dev:admin` and open `http://localhost:3333`. See [the admin console guide](./admin-console/README.md) for setup and metric definitions.
+
 | Path | Purpose |
 |---|---|
 | `apps/web` | Next.js app, API routes, and Postgres queries |
+| `admin-console` | Local read-only interaction explorer on port 3333 |
 | `packages/contracts` | Shared types, OpenAPI, Drizzle schema, and migrations |
 | `services/recommender` | FastAPI recommender service |
 | `services/sandbox` | Planned demo runner |
