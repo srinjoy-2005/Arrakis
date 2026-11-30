@@ -1,3 +1,4 @@
+import { getViewer } from "@/lib/auth";
 import { HomeFeed } from "@/components/home-feed";
 import { fetchFreshBuilds, fetchHomeFeed, fetchSuggestedUsers } from "@/lib/data";
 
@@ -15,14 +16,10 @@ function HomeMessage({ title, detail }: { title: string; detail: string }) {
 }
 
 export default async function HomePage() {
-  const viewer = process.env.NEXT_PUBLIC_DEFAULT_USER_ID;
-  if (!viewer) {
-    return <HomeMessage title="Home is not ready" detail="A viewer account has not been configured yet." />;
-  }
-
+  const viewer = (await getViewer())?.id ?? "";
   const [initial, freshPosts, suggestedUsers] = await Promise.allSettled([
     fetchHomeFeed(viewer, "for_you"),
-    fetchFreshBuilds(10),
+    fetchFreshBuilds(10, viewer),
     fetchSuggestedUsers(viewer, 6),
   ]);
   if (initial.status === "rejected") {

@@ -1,3 +1,4 @@
+import { requireWriteSession } from "@/lib/auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { createHackathonSpace, fetchHackathons } from "@/lib/data";
 
@@ -14,6 +15,8 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  const session = await requireWriteSession(req);
+  if (session instanceof Response) return session;
   try {
     const body = await req.json();
     if (!body.name?.trim()) {
@@ -29,15 +32,13 @@ export async function POST(req: NextRequest) {
         Date.parse(endDate) <= Date.parse(startDate)) {
       return NextResponse.json({ error: "Provide a start date and a later end date." }, { status: 400 });
     }
-    const organizerId = process.env.NEXT_PUBLIC_DEFAULT_USER_ID;
-    if (!organizerId) return NextResponse.json({ error: "organizer_unavailable" }, { status: 503 });
 
     const hackathon = await createHackathonSpace({
       name: body.name.trim(),
       slug: body.slug?.trim() || undefined,
       tag: body.tag?.trim() || undefined,
       description: body.description?.trim() || undefined,
-      organizerId, startDate, endDate,
+      organizerId: session.viewer.id, startDate, endDate,
       websiteUrl: body.websiteUrl?.trim() || undefined,
       bannerUrl: body.bannerUrl?.trim() || undefined,
     });

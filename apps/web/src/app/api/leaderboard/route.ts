@@ -1,3 +1,4 @@
+import { getViewer, privateHeaders } from "@/lib/auth";
 import { NextResponse, type NextRequest } from "next/server";
 import type { LeaderboardPeriod, LeaderboardType } from "@arrakis/contracts";
 import { fetchLeaderboard } from "@/lib/data";
@@ -17,11 +18,11 @@ export async function GET(req: NextRequest) {
       : "builders";
   const period: LeaderboardPeriod =
     periodParam === "24h" || periodParam === "all" ? periodParam : "7d";
-  const viewerId = sp.get("userId") ?? process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "";
 
   try {
+    const viewerId = (await getViewer())?.id ?? "";
     const data = await fetchLeaderboard(type, period, viewerId);
-    return NextResponse.json(data);
+    return NextResponse.json(data, { headers: privateHeaders });
   } catch (error) {
     console.error("[leaderboard] database unavailable", error);
     return NextResponse.json({ error: "leaderboard_unavailable" }, { status: 503 });

@@ -7,7 +7,7 @@ import type {
   QuickFeedbackTag,
   SandboxProjectType,
   SseStreamEvent,
-  TelemetryPayload,
+  TelemetrySubmission,
   TrialRunStatus,
 } from "@arrakis/contracts";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
@@ -21,7 +21,8 @@ import {
 } from "./icons";
 import { InAppBrowser } from "./in-app-browser";
 import { queueEvent } from "@/lib/events";
-import { VIEWER_ID, cn } from "@/lib/utils";
+import { useViewer } from "./viewer";
+import { cn } from "@/lib/utils";
 
 interface TrySheetProps {
   post: Post | null;
@@ -45,6 +46,7 @@ export function TrySheet({
   onTrialCompleted,
   onVerifiedTrial,
 }: TrySheetProps) {
+  const { scope } = useViewer();
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const terminalRef = useRef<HTMLDivElement | null>(null);
@@ -138,9 +140,10 @@ export function TrySheet({
       snapshot: NonNullable<typeof telemetrySnapshotRef.current>,
       tag: QuickFeedbackTag
     ) => {
-      const payload: TelemetryPayload = {
+      if (!scope) return;
+      const payload: TelemetrySubmission & { sessionScope: string } = {
+        sessionScope: scope,
         project_id: snapshot.project_id,
-        user_id: VIEWER_ID,
         project_type: snapshot.project_type,
         health_ok: snapshot.health_ok,
         boot_time_ms: snapshot.boot_time_ms,
@@ -150,21 +153,17 @@ export function TrySheet({
         quick_feedback_tag: tag,
       };
       try {
-        const res = await fetch("/api/telemetry", {
+        await fetch("/api/telemetry", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
           keepalive: true,
         });
-        if (res.ok && tag === "WORKS_GREAT") {
-          onTrialCompleted?.(snapshot.project_id, 40);
-          onVerifiedTrial?.(snapshot.project_id, 40);
-        }
       } catch {
         // non-blocking telemetry
       }
     },
-    [onTrialCompleted, onVerifiedTrial]
+    [scope]
   );
 
   const handleFeedbackToastSelection = useCallback(
@@ -402,7 +401,6 @@ export function TrySheet({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           runId,
-          userId: VIEWER_ID,
           postId: post.id,
           worked,
           wouldUse,

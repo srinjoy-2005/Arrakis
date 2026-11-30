@@ -7,15 +7,24 @@
 - [x] Move Next.js project, feed, profile, follow, event, hackathon, and leaderboard queries to the new schema.
 - [x] Apply both migrations to the Supabase development database and verify the feed, hackathon, and leaderboard APIs.
 - [ ] Verify publish and other browser flows against the Supabase development database.
-- [ ] Wire durable likes, threaded comments, and bookmarks to the UI.
+- [x] Wire durable likes and threaded comments to the UI.
+- [x] Open feed discussions in a modal and show actionable browser preview errors.
+- [x] Load external HTTPS web apps in the preview and let viewers adjust its width and height.
+- [ ] Let post creators suggest default width and height for in-app views.
+- [ ] Add persistent bookmarks.
+- [x] Show homepage scores and uptime only when supplied by the backend.
+- [x] Use a consistent frame for reel videos and posters and open the YouTube player on demand.
+- [x] Collapse reel captions and exclude the viewer’s own projects from home discovery.
 - [x] Add local browser uploads for videos, thumbnails, and screenshot galleries.
 - [x] Simplify Publish to Web App and Desktop App links.
-- [ ] Verify file uploads against the configured Storage bucket and add authorization and media deletion.
+- [ ] Verify authenticated file uploads against the configured Storage bucket and add media deletion.
 
 ## Identity and permissions
 
 - [x] Define custom credential and session tables.
-- [ ] Implement sign-in, session handling, and ownership checks before exposing write routes publicly.
+- [x] Implement sign-in, server-side sessions, and ownership checks.
+- [ ] Add rate limits to auth endpoints.
+- [ ] Add email verification and password recovery.
 
 ## Try, recommendations, and rewards
 

@@ -25,7 +25,8 @@ import {
   getYouTubeEmbedUrl,
   getYouTubeThumbnailUrl,
 } from "@/lib/utils";
-import { VIEWER_ID } from "@/lib/utils";
+import type { AuthViewer } from "@arrakis/contracts";
+import { SESSION_EXPIRED, SignInAgain } from "./viewer";
 
 const DRAFT_STORAGE_KEY = "arrakis_create_post_draft_v2";
 const DEMO_TYPES = [
@@ -45,7 +46,7 @@ function toDemoUrl(input: string): string | null {
   }
 }
 
-export function CreatePostForm() {
+export function CreatePostForm({ viewer }: { viewer: AuthViewer }) {
   const searchParams = useSearchParams();
   const hackathonParam = searchParams.get("hackathon");
 
@@ -148,7 +149,7 @@ export function CreatePostForm() {
       });
       const data = await res.json();
       if (!res.ok || !data.hackathon) {
-        setHackModalError(data.error || "Failed to create hackathon");
+        setHackModalError(res.status === 401 ? SESSION_EXPIRED : data.error || "Failed to create hackathon");
         return;
       }
       const created: Hackathon = data.hackathon;
@@ -270,7 +271,7 @@ export function CreatePostForm() {
     });
     const data = await res.json().catch(() => null);
     if (!res.ok || typeof data?.url !== "string") {
-      throw new Error(data?.error ?? `Could not upload ${file.name}.`);
+      throw new Error(res.status === 401 ? SESSION_EXPIRED : data?.error ?? `Could not upload ${file.name}.`);
     }
     uploadedUrls.current.set(file, data.url);
     return data.url;
@@ -320,7 +321,6 @@ export function CreatePostForm() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          authorId: VIEWER_ID,
           title: title.trim(),
           problemStatement: problemStatement.trim(),
           category,
@@ -345,7 +345,7 @@ export function CreatePostForm() {
         localStorage.removeItem(DRAFT_STORAGE_KEY);
         setPublishedPost(created);
       } else {
-        setPublishError(data?.error ?? "Could not publish build. Please check your fields.");
+        setPublishError(res.status === 401 ? SESSION_EXPIRED : data?.error ?? "Could not publish build. Please check your fields.");
       }
     } catch (error) {
       setPublishError(error instanceof Error ? error.message : "Could not publish the project.");
@@ -359,12 +359,9 @@ export function CreatePostForm() {
   const normalizedPreviewTarget = toDemoUrl(demoTarget);
   const draftPreviewPost: Post = {
     id: "post_draft_preview",
-    authorId: VIEWER_ID,
+    authorId: viewer.id,
     author: {
-      id: VIEWER_ID,
-      handle: "you",
-      displayName: "You",
-      avatarUrl: "",
+      ...viewer,
       verifiedUtility: false,
     },
     title: title.trim() || "Untitled Build",
@@ -387,7 +384,6 @@ export function CreatePostForm() {
     indexingStatus: "pending",
     stats: { views: 0, tries: 0, upvotes: 0, trialUpvotes: 0, comments: 0 },
     health: {
-      uptimePct: 0,
       p50LatencyMs: 0,
       p95LatencyMs: 0,
       crashRate: 0,
@@ -718,7 +714,7 @@ export function CreatePostForm() {
                 </div>
 
                 {hackModalError && (
-                  <p id="hack-form-error" role="alert" className="text-xs font-semibold text-crimson">{hackModalError}</p>
+                  <p id="hack-form-error" role="alert" className="text-xs font-semibold text-crimson">{hackModalError} {hackModalError === SESSION_EXPIRED && <SignInAgain />}</p>
                 )}
 
                 <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-border">
@@ -1268,7 +1264,7 @@ export function CreatePostForm() {
                 role="alert"
                 className="rounded-xl bg-crimson/10 border border-crimson/30 px-4 py-3 text-xs font-semibold text-crimson"
               >
-                {publishError}
+                {publishError} {publishError === SESSION_EXPIRED && <SignInAgain />}
               </p>
             )}
 

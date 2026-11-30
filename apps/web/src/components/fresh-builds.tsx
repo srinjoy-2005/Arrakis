@@ -1,25 +1,29 @@
 import Link from "next/link";
 import type { Post } from "@arrakis/contracts";
+import { cn } from "@/lib/utils";
 
-/** Fresh Builds: zero-follower builders get a guaranteed spotlight; ring shows live demo uptime. */
+/** Recent builds show an uptime ring when a measurement is available. */
 export function FreshBuilds({ posts }: { posts: Post[] }) {
   if (posts.length === 0) return null;
   return (
     <section aria-label="Fresh builds" className="min-w-0">
       <ul className="flex gap-3 overflow-x-auto px-3 pb-1 [scrollbar-width:none]">
         {posts.map((p) => {
-          const healthy = p.health.uptimePct >= 85;
+          const uptime = p.health.uptimePct;
+          const hasUptime = typeof uptime === "number" && Number.isFinite(uptime) && uptime >= 0 && uptime <= 100;
+          const label = `${p.title} by @${p.author.handle}`;
           return (
             <li key={p.id} className="shrink-0">
               <Link
                 href={`/p/${p.id}`}
                 className="flex w-[4.5rem] flex-col items-center gap-1"
-                aria-label={`${p.title} by @${p.author.handle}, ${p.health.uptimePct}% uptime`}
+                aria-label={hasUptime ? `${label}, ${uptime}% uptime` : label}
               >
                 <span
-                  className={`grid size-14 place-items-center rounded-full border-2 ${
-                    healthy ? "border-sage" : "border-line"
-                  }`}
+                  className={cn(
+                    "grid size-14 place-items-center rounded-full",
+                    hasUptime && (uptime >= 85 ? "border-2 border-sage" : "border-2 border-line")
+                  )}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={p.author.avatarUrl} alt={p.author.displayName} width={48} height={48} className="bg-paper-sunken size-12 rounded-full" />

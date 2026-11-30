@@ -4,6 +4,8 @@ import type { Post } from "@arrakis/contracts";
 import { useState } from "react";
 import { PlayIcon, ShareIcon, TerminalIcon } from "./icons";
 import { InAppBrowser } from "./in-app-browser";
+import { ProjectDiscussion } from "./project-discussion";
+import { ProjectLikeButton } from "./project-like-button";
 import { ShareSheet } from "./share-sheet";
 import { TrySheet } from "./try-sheet";
 import { cn, getYouTubeEmbedUrl } from "@/lib/utils";
@@ -63,6 +65,8 @@ export function PostDetailClient({ post }: { post: Post }) {
           <span>Launch 1-Tap Sandbox</span>
         </button>
 
+        <ProjectLikeButton key={post.id} projectId={post.id} liked={Boolean(post.viewerHasLiked)} count={post.stats.upvotes} />
+
         <button
           type="button"
           onClick={() => setShareOpen(true)}
@@ -86,14 +90,7 @@ export function PostDetailClient({ post }: { post: Post }) {
         <InAppBrowser post={post} className="min-h-[440px]" />
       </section>
 
-      {/* Discussion / Builder Feedback */}
-      <section className="pt-4 border-t border-border space-y-4">
-        <h2 className="font-display text-base font-bold text-ink">
-          Builder Discussion
-        </h2>
-
-        <p className="text-sm text-muted">Comments will be available when the comment database is ready.</p>
-      </section>
+      <ProjectDiscussion key={post.id} projectId={post.id} />
 
       <TrySheet post={tryOpen ? post : null} onClose={() => setTryOpen(false)} />
       <ShareSheet post={shareOpen ? post : null} onClose={() => setShareOpen(false)} />

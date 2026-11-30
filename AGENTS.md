@@ -5,14 +5,8 @@ Read [README.md](./README.md), [PLANS.md](./PLANS.md), [TODOS.md](./TODOS.md) fi
 ## Mission
 Ship a demo-ready hackathon build of **Arrakis** (utility-first social feed) with four flagship pillars: UI, Recommendation Engine, Containerized Try-It, Ranking/Leaderboard.
 
-## Team & Ownership
-Two developers work **in parallel**. Never edit the other's owned paths without a heads-up.
-
-| Owner | Pillars | Paths |
-|-------|---------|-------|
-| **Dev A (Ritam)** | 1. UI · 4. Ranking & Leaderboard | `apps/web/**`, `services/scoring/**` |
-| **Dev B (Srinjoy)** | 2. Recommendation (FastAPI) · 3. Containerization | `services/recommender/**`, `services/sandbox/**`, future `infra/**` |
-| **Shared** | API contracts & Drizzle DB schema | `packages/contracts/**` (PR + both approve) |
+## Maintenance
+Arrakis has one maintainer. Keep database access, API contracts, route handlers, and UI components separate so each layer can change independently.
 
 ## Skills to Use (mandatory)
 Located in `.agents/skills/` (ui-skills) and the global modern-web-guidance plugin.
@@ -33,7 +27,7 @@ Located in `.agents/skills/` (ui-skills) and the global modern-web-guidance plug
 ## Engineering Rules
 - TypeScript strict. Shared types only from `packages/contracts`.
 - API-first: change the contract, then implement against persistent data. Unfinished services return explicit unavailable responses; runtime seeded mock mode is retired.
-- Small PRs (<400 lines), branch names `a/<topic>` or `b/<topic>`, rebase on `main` daily, squash merge.
+- Keep changes focused and use descriptive branch names.
 - Commit style: `feat(feed): ...`, `fix(sandbox): ...`.
 - No secrets in git. Use `.env.local`; keep `.env.example` current.
 - Preserve existing comments/docs unrelated to your change.
@@ -49,7 +43,3 @@ Located in `.agents/skills/` (ui-skills) and the global modern-web-guidance plug
 - `fixing-accessibility` checklist run on any UI change.
 - TODOS.md ticked; PLANS.md updated if scope changed.
 - Demo-able in the 3-minute script in README.
-
-## Sync Protocol
-- 10-min sync at start of each block; contract changes announced immediately in chat.
-- Integration checkpoints are listed in PLANS.md §Milestones — do not skip them.

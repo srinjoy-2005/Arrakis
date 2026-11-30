@@ -112,15 +112,17 @@ type ProjectRow = {
   hackathon_name: string | null;
   created_at: Date;
   likes: number;
+  viewer_has_liked?: boolean;
   comments: number;
   views: number;
   media_bucket: string | null;
   media_key: string | null;
 };
 
-const projectSelect = `
+const projectSelect = (viewerParam?: number) => `
   SELECT p.*, u.username, u.display_name, u.avatar_url, h.name AS hackathon_name,
     (SELECT count(*)::int FROM arrakis.project_likes l WHERE l.project_id = p.id) AS likes,
+    ${viewerParam ? `EXISTS (SELECT 1 FROM arrakis.project_likes l WHERE l.project_id = p.id AND l.user_id = $${viewerParam}) AS viewer_has_liked,` : ""}
     (SELECT count(*)::int FROM arrakis.comments c WHERE c.project_id = p.id AND c.deleted_at IS NULL) AS comments,
     (SELECT count(*)::int FROM arrakis.interaction_events e WHERE e.project_id = p.id AND e.event_type = 'view') AS views,
     media.bucket AS media_bucket, media.object_key AS media_key
@@ -154,7 +156,8 @@ function rowToProject(row: ProjectRow): Post {
     },
     tags: row.tech_stack, indexingStatus: "ready",
     stats: { views: row.views, tries: 0, upvotes: row.likes, trialUpvotes: 0, comments: row.comments },
-    health: { uptimePct: 0, p50LatencyMs: 0, p95LatencyMs: 0, crashRate: 0, verifiedUtility: false },
+    health: { p50LatencyMs: 0, p95LatencyMs: 0, crashRate: 0, verifiedUtility: false },
+    viewerHasLiked: row.viewer_has_liked,
     postScore: row.likes,
     hackathonId: row.hackathon_id === null ? undefined : String(row.hackathon_id),
     hackathonName: row.hackathon_name ?? undefined,
@@ -162,15 +165,16 @@ function rowToProject(row: ProjectRow): Post {
   };
 }
 
-async function getProjects(clause: string, params: unknown[] = []): Promise<Post[]> {
-  const { rows } = await pool().query<ProjectRow>(`${projectSelect} ${clause}`, params);
+async function getProjects(clause: string, params: unknown[] = [], viewerId?: string): Promise<Post[]> {
+  const viewer = dbId(viewerId);
+  const { rows } = await pool().query<ProjectRow>(`${projectSelect(params.length + 1)} ${clause}`, [...params, viewer]);
   return rows.map(rowToProject);
 }
 
-export async function dbPostById(id: string) {
+export async function dbPostById(id: string, viewerId?: string) {
   const numericId = dbId(id);
   if (!numericId) return null;
-  const [project] = await getProjects("WHERE p.id = $1", [numericId]);
+  const [project] = await getProjects("WHERE p.id = $1", [numericId], viewerId);
   return project ?? null;
 }
 
@@ -249,23 +253,26 @@ export async function dbDeletePost(id: string, authorId: string) {
 
 const recentFirst = "ORDER BY p.created_at DESC, p.id DESC";
 
-export const dbGetFreshBuilds = (limit: number) => getProjects(`${recentFirst} LIMIT $1`, [limit]);
+export const dbGetFreshBuilds = (limit: number, viewerId?: string) => getProjects(
+  `WHERE p.user_id IS DISTINCT FROM $2::int ${recentFirst} LIMIT $1`, [limit, dbId(viewerId)], viewerId);
 export const dbGetPostsByAuthor = (id: string) => getProjects(`WHERE p.user_id = $1 ${recentFirst}`, [dbId(id)]);
 export const dbFollowingFeed = (id: string, limit: number, offset: number) => getProjects(`
   WHERE EXISTS (SELECT 1 FROM arrakis.follows f WHERE f.follower_id = $1 AND f.followee_id = p.user_id)
   ${recentFirst} LIMIT $2 OFFSET $3
-`, [dbId(id), limit, offset]);
-export const dbActivityFeed = (limit: number, offset = 0) => getProjects(
-  "ORDER BY likes DESC, p.created_at DESC, p.id DESC LIMIT $1 OFFSET $2", [limit, offset]);
+`, [dbId(id), limit, offset], id);
+export const dbActivityFeed = (limit: number, offset = 0, viewerId?: string) => getProjects(
+  `WHERE p.user_id IS DISTINCT FROM $3::int
+   ORDER BY likes DESC, p.created_at DESC, p.id DESC LIMIT $1 OFFSET $2`,
+  [limit, offset, dbId(viewerId)], viewerId);
 
-export function dbSearchGlobalFeed(filters: { q?: string; mode?: DemoMode; category?: string; verifiedOnly?: boolean }) {
+export function dbSearchGlobalFeed(filters: { q?: string; mode?: DemoMode; category?: string; verifiedOnly?: boolean }, viewerId?: string) {
   if (filters.verifiedOnly) return Promise.resolve([]);
   return getProjects(`
     WHERE ($1::text IS NULL OR position(lower($1) in lower(concat_ws(' ', p.title, p.tagline, p.body, array_to_string(p.tech_stack, ' ')))) > 0)
       AND ($2::text IS NULL OR COALESCE(p.demo_mode, CASE WHEN p.demo_url IS NULL THEN 'handoff' ELSE 'web' END) = $2)
       AND ($3::text IS NULL OR lower(p.category) = lower($3))
     ORDER BY likes DESC, p.created_at DESC, p.id DESC LIMIT 50
-  `, [filters.q?.trim() || null, filters.mode || null, filters.category || null]);
+  `, [filters.q?.trim() || null, filters.mode || null, filters.category || null], viewerId);
 }
 
 export async function dbAppendEvents(events: TelemetryEvent[]) {
@@ -326,7 +333,7 @@ export async function dbLeaderboard(type: LeaderboardType, period: LeaderboardPe
     const result = await pool().query<ProjectRow & { period_likes: number }>(`
       SELECT ranked.*, (SELECT count(*)::int FROM arrakis.project_likes l WHERE l.project_id = ranked.id
         AND ($1::interval IS NULL OR l.created_at >= now() - $1)) AS period_likes
-      FROM (${projectSelect}) ranked ORDER BY period_likes DESC, created_at DESC, id DESC LIMIT 100
+      FROM (${projectSelect()}) ranked ORDER BY period_likes DESC, created_at DESC, id DESC LIMIT 100
     `, [window]);
     result.rows.forEach((row, i) => rows.push({
       rank: i + 1, prevRank: i + 1, delta: 0, entityType: "post", post: rowToProject(row), score: row.period_likes,

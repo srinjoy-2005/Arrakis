@@ -214,7 +214,7 @@ export class ScoringLedger {
     for (const p of posts) {
       const cloned = structuredClone(p);
       cloned.health.verifiedUtility = isEligibleForVerifiedUtility({
-        uptimePct: cloned.health.uptimePct,
+        uptimePct: cloned.health.uptimePct ?? 0,
         totalRuns: cloned.stats.tries,
       });
       this.posts.set(cloned.id, cloned);
@@ -599,7 +599,7 @@ export class ScoringLedger {
 
     const passiveUpvotes = Math.max(0, post.stats.upvotes - post.stats.trialUpvotes);
     post.health.verifiedUtility = isEligibleForVerifiedUtility({
-      uptimePct: post.health.uptimePct,
+      uptimePct: post.health.uptimePct ?? 0,
       totalRuns: post.stats.tries,
     });
 
@@ -609,7 +609,7 @@ export class ScoringLedger {
       uniqueViewers: post.stats.views,
       uniqueTesters: post.stats.tries,
       workedRate,
-      uptimePct: post.health.uptimePct,
+      uptimePct: post.health.uptimePct ?? 0,
       crashRate: post.health.crashRate,
       ageHours: Math.min(ageHours, 72), // normalized window for seed stability
     });
@@ -691,14 +691,15 @@ export class ScoringLedger {
               (p.stats.tries / Math.max(1, p.stats.views)).toFixed(2)
             ),
             workedRate: 0.94,
-            uptimePct: p.health.uptimePct,
+            uptimePct: p.health.uptimePct ?? 0,
             freshnessDecay: 0.91,
             formulaSummary:
               type === "useful"
                 ? `Usability ${(p.usabilityScore ?? 1.45).toFixed(2)} · ${Math.round((p.proxySuccessRate ?? 0.98) * 100)}% proxy health`
                 : type === "popular"
                   ? `Popularity ${Math.round(p.popularityScore ?? p.postScore)} · ${p.stats.comments} comments · ${p.sharesCount ?? 0} shares`
-                  : `${p.stats.trialUpvotes} verified sandbox tries · ${p.health.uptimePct}% live reliability`,
+                  : `${p.stats.trialUpvotes} verified sandbox tries` +
+                    (p.health.uptimePct === undefined ? "" : ` · ${p.health.uptimePct}% live reliability`),
           },
         };
       });

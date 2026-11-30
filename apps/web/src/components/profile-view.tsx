@@ -15,7 +15,8 @@ import {
 } from "./icons";
 import { ShareSheet } from "./share-sheet";
 import { TrySheet } from "./try-sheet";
-import { VIEWER_ID, cn, compact } from "@/lib/utils";
+import { SESSION_EXPIRED, SignInAgain, useSignIn, useViewer } from "./viewer";
+import { cn, compact } from "@/lib/utils";
 
 interface ProfileViewProps {
   profile: ProfileResponse;
@@ -51,6 +52,8 @@ const BADGE_INFO: Record<BadgeId, { label: string; description: string }> = {
 };
 
 export function ProfileView({ profile, followers, following }: ProfileViewProps) {
+  const { viewer } = useViewer();
+  const signIn = useSignIn();
   const [user, setUser] = useState<User>(profile.user);
   const [projects, setProjects] = useState<Post[]>(profile.projects);
   const [deletingPostId, setDeletingPostId] = useState<string | null>(null);
@@ -76,7 +79,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
   const networkDialogTitleId = useId();
   const editDialogTitleId = useId();
 
-  const isOwnProfile = user.id === VIEWER_ID;
+  const isOwnProfile = user.id === viewer?.id;
 
   useEffect(() => {
     const dialog = networkDialogRef.current;
@@ -99,6 +102,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
   }, [editingProfile]);
 
   async function handleToggleMainFollow() {
+    if (!viewer) return signIn();
     const next = !isFollowing;
     setIsFollowing(next);
     setFollowerCount((c) => (next ? c + 1 : Math.max(0, c - 1)));
@@ -106,6 +110,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
       const response = await fetch(`/api/follow/${encodeURIComponent(user.id)}`, {
         method: next ? "POST" : "DELETE",
       });
+      if (response.status === 401) return signIn();
       if (!response.ok) throw new Error("follow_write_failed");
     } catch {
       setIsFollowing(!next);
@@ -114,12 +119,14 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
   }
 
   async function handleToggleListFollow(targetUserId: string) {
+    if (!viewer) return signIn();
     const next = !followedMap[targetUserId];
     setFollowedMap((prev) => ({ ...prev, [targetUserId]: next }));
     try {
       const response = await fetch(`/api/follow/${encodeURIComponent(targetUserId)}`, {
         method: next ? "POST" : "DELETE",
       });
+      if (response.status === 401) return signIn();
       if (!response.ok) throw new Error("follow_write_failed");
     } catch {
       setFollowedMap((prev) => ({ ...prev, [targetUserId]: !next }));
@@ -136,7 +143,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
         body: JSON.stringify({ displayName: editName, bio: editBio,
           githubUrl: editGithub, cofounderOpen: editCofounder }),
       });
-      if (!response.ok) throw new Error("Profile could not be saved");
+      if (!response.ok) throw new Error(response.status === 401 ? SESSION_EXPIRED : "Profile could not be saved");
       const data = await response.json() as { user: User };
       setUser(data.user);
       setEditingProfile(false);
@@ -153,7 +160,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
 
     setDeletingPostId(post.id);
     try {
-      const res = await fetch(`/api/posts?id=${encodeURIComponent(post.id)}&authorId=${encodeURIComponent(user.id)}`, {
+      const res = await fetch(`/api/posts?id=${encodeURIComponent(post.id)}`, {
         method: "DELETE",
       });
       if (!res.ok) {
@@ -677,7 +684,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
             >
               Cancel
             </button>
-            {profileError && <p role="alert" className="text-xs text-crimson">{profileError}</p>}
+            {profileError && <p role="alert" className="text-xs text-crimson">{profileError} {profileError === SESSION_EXPIRED && <SignInAgain />}</p>}
             <button
               type="submit"
               className="rounded-xl bg-ink px-4 py-2 text-xs font-semibold text-dune"

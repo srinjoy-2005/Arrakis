@@ -1,3 +1,4 @@
+import { requireWriteSession } from "@/lib/auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from "@/lib/project-media";
 
@@ -18,15 +19,8 @@ function fail(error: string, status: number) {
 }
 
 export async function POST(req: NextRequest) {
-  // This app currently has a shared development user and no upload authorization.
-  const host = req.headers.get("host");
-  const requestOrigin = req.headers.get("origin");
-  if (process.env.NODE_ENV !== "development" ||
-      !host || !/^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host) ||
-      requestOrigin !== `http://${host}`) {
-    return fail("File uploads are available in local development only.", 403);
-  }
-
+  const session = await requireWriteSession(req);
+  if (session instanceof Response) return session;
   const origin = process.env.SUPABASE_URL;
   const key = process.env.SUPABASE_SECRET_KEY;
   const bucket = process.env.SUPABASE_STORAGE_BUCKET || "post-media";
@@ -63,7 +57,7 @@ export async function POST(req: NextRequest) {
     const file = Buffer.concat(chunks, length);
     if (!format.matches(file)) return fail("The file content does not match its selected format.", 415);
 
-    const path = `${bucket}/projects/${crypto.randomUUID()}.${format.extension}`;
+    const path = `${bucket}/projects/${session.viewer.id}/${crypto.randomUUID()}.${format.extension}`;
     const response = await fetch(`${storage.origin}/storage/v1/object/${path}`, {
       method: "POST",
       headers: { apikey: key, "content-type": type, "x-upsert": "false" },

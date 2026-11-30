@@ -1,5 +1,6 @@
+import { requireWriteSession } from "@/lib/auth";
 import { NextResponse, type NextRequest } from "next/server";
-import type { QuickFeedbackTag, SandboxProjectType, TelemetryPayload } from "@arrakis/contracts";
+import type { QuickFeedbackTag, SandboxProjectType, TelemetryPayload, TelemetrySubmission } from "@arrakis/contracts";
 import { recordTelemetry } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
@@ -13,26 +14,24 @@ function isValidProjectType(v: unknown): v is SandboxProjectType {
 }
 
 export async function POST(req: NextRequest) {
-  let body: Partial<TelemetryPayload>;
+  const session = await requireWriteSession(req);
+  if (session instanceof Response) return session;
+  let body: (Partial<TelemetrySubmission> & { sessionScope?: unknown }) | null;
   try {
-    body = (await req.json()) as Partial<TelemetryPayload>;
+    body = (await req.json()) as typeof body;
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
 
+  if (body?.sessionScope !== session.scope) return NextResponse.json({ error: "stale_session" }, { status: 401 });
   const project_id = typeof body.project_id === "string" ? body.project_id.trim() : "";
-  const user_id =
-    typeof body.user_id === "string" && body.user_id.trim()
-      ? body.user_id.trim()
-      : "";
-
-  if (!project_id || !user_id) {
-    return NextResponse.json({ error: "project_id_and_user_id_required" }, { status: 400 });
+  if (!project_id) {
+    return NextResponse.json({ error: "project_id_required" }, { status: 400 });
   }
 
   const payload: TelemetryPayload = {
     project_id,
-    user_id,
+    user_id: session.viewer.id,
     project_type: isValidProjectType(body.project_type) ? body.project_type : "CONTAINER",
     health_ok: Boolean(body.health_ok ?? true),
     boot_time_ms: Math.max(0, Number(body.boot_time_ms ?? 0) || 0),

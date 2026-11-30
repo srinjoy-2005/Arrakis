@@ -15,7 +15,7 @@ import {
   TrophyIcon,
   VerifiedIcon,
 } from "./icons";
-import { cn, compact, VIEWER_ID } from "@/lib/utils";
+import { cn, compact } from "@/lib/utils";
 
 interface LeaderboardViewProps {
   initialData: LeaderboardResponse;
@@ -313,7 +313,7 @@ export function LeaderboardView({ initialData }: LeaderboardViewProps) {
           </div>
 
           <Link
-            href={`/u/${encodeURIComponent(VIEWER_ID)}`}
+            href={`/u/${encodeURIComponent(data.me.user?.handle ?? "")}`}
             className="rounded-xl bg-dune px-3.5 py-1.5 text-xs font-semibold text-ink hover:bg-surface transition-colors"
           >
             Open My Profile →

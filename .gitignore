@@ -8,6 +8,7 @@ __pycache__/
 
 # Build outputs
 .next/
+.next-dev/
 .next-verify/
 dist/
 build/

@@ -39,7 +39,7 @@ class DemoConfig(BaseModel):
 
 
 class PostHealthTelemetry(BaseModel):
-    uptimePct: float
+    uptimePct: Optional[float] = None
     p50LatencyMs: int
     p95LatencyMs: int
     crashRate: float

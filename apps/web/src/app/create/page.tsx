@@ -1,9 +1,17 @@
+import { getViewer } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { loginPath } from "@/lib/auth-path";
 import { Suspense } from "react";
 import { CreatePostForm } from "@/components/create-post-form";
 
 export const metadata = { title: "Publish Tool · Arrakis" };
 
-export default function CreatePage() {
+export default async function CreatePage({ searchParams }: { searchParams: Promise<{ hackathon?: string }> }) {
+  const viewer = await getViewer();
+  if (!viewer) {
+    const hackathon = (await searchParams).hackathon;
+    redirect(loginPath(typeof hackathon === "string" ? `/create?hackathon=${encodeURIComponent(hackathon)}` : "/create"));
+  }
   return (
     <Suspense
       fallback={
@@ -12,7 +20,7 @@ export default function CreatePage() {
         </div>
       }
     >
-      <CreatePostForm />
+      <CreatePostForm viewer={viewer} />
     </Suspense>
   );
 }

@@ -13,8 +13,8 @@ import { getYouTubeThumbnailUrl } from "./utils";
 
 export { CATEGORIES } from "./categories";
 
-export async function getLivePost(id: string): Promise<Post | undefined> {
-  return (await dbPostById(id)) ?? undefined;
+export async function getLivePost(id: string, viewerId?: string): Promise<Post | undefined> {
+  return (await dbPostById(id, viewerId)) ?? undefined;
 }
 
 export async function createPost(input: UploadPostInput) {
@@ -59,8 +59,8 @@ export async function recordTelemetry(payload: TelemetryPayload) {
   return result;
 }
 
-export async function rankedFeedProjects(limit = 10): Promise<Post[]> {
-  return dbActivityFeed(limit);
+export async function rankedFeedProjects(limit = 10, viewerId?: string): Promise<Post[]> {
+  return dbActivityFeed(limit, 0, viewerId);
 }
 
 export async function fetchHomeFeed(
@@ -71,7 +71,7 @@ export async function fetchHomeFeed(
   const limit = 10;
   const posts = mode === "following"
     ? await dbFollowingFeed(userId, limit + 1, offset)
-    : await dbActivityFeed(limit + 1, offset);
+    : await dbActivityFeed(limit + 1, offset, userId);
   const items: FeedItem[] = posts.slice(0, limit).map((post) => ({
     post,
     reason: mode === "following"
@@ -87,8 +87,8 @@ export async function fetchHomeFeed(
 
 export async function fetchGlobalFeed(params: {
   q?: string; mode?: DemoMode; category?: string; verifiedOnly?: boolean;
-}): Promise<FeedResponse> {
-  const found = await dbSearchGlobalFeed(params);
+}, viewerId?: string): Promise<FeedResponse> {
+  const found = await dbSearchGlobalFeed(params, viewerId);
   return {
     items: found.map((post) => ({
       post,
@@ -124,8 +124,8 @@ export async function fetchProfile(handleOrId: string, viewerId = ""): Promise<P
   };
 }
 
-export async function fetchFreshBuilds(limit = 10): Promise<Post[]> {
-  return dbGetFreshBuilds(limit);
+export async function fetchFreshBuilds(limit = 10, viewerId?: string): Promise<Post[]> {
+  return dbGetFreshBuilds(limit, viewerId);
 }
 
 export async function fetchHackathons(): Promise<Hackathon[]> {

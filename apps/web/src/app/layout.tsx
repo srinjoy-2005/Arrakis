@@ -1,3 +1,4 @@
+import { getViewerSession } from "@/lib/auth";
 import type { Metadata, Viewport } from "next";
 import { AppShell } from "@/components/app-shell";
 import "./globals.css";
@@ -20,7 +21,8 @@ export const viewport: Viewport = {
   themeColor: "#FAF4EA",
 };
 
-export default function RootLayout({ children }: { children: React.ReactNode }) {
+export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const session = await getViewerSession();
   return (
     <html lang="en">
       <head>
@@ -38,7 +40,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         >
           Skip to main content
         </a>
-        <AppShell>{children}</AppShell>
+        <AppShell viewer={session?.viewer ?? null} scope={session?.scope ?? null}>{children}</AppShell>
       </body>
     </html>
   );

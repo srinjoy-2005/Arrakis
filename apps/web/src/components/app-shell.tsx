@@ -10,7 +10,11 @@ import {
   TrophyIcon,
   UserIcon,
 } from "./icons";
-import { cn, VIEWER_ID } from "@/lib/utils";
+import { cn } from "@/lib/utils";
+import type { AuthViewer } from "@arrakis/contracts";
+import { useEffect, useState } from "react";
+import { ViewerContext } from "./viewer";
+import { setEventScope } from "@/lib/events";
 
 const NAV_ITEMS = [
   { href: "/", label: "Feed", sublabel: "Curated for you", icon: HomeIcon },
@@ -18,10 +22,31 @@ const NAV_ITEMS = [
   { href: "/hackathons", label: "Hackathons", sublabel: "Sprints & events", icon: SparklesIcon },
   { href: "/create", label: "Publish", sublabel: "Share a build", icon: PlusSquareIcon },
   { href: "/ranks", label: "Standings", sublabel: "Builders & scouts", icon: TrophyIcon },
-  ...(VIEWER_ID ? [{ href: `/u/${encodeURIComponent(VIEWER_ID)}`, label: "Profile", sublabel: "Your projects", icon: UserIcon }] : []),
 ] as const;
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children, viewer, scope }: {
+  children: React.ReactNode; viewer: AuthViewer | null; scope: string | null;
+}) {
+  const [signingOut, setSigningOut] = useState(false);
+  const [logoutError, setLogoutError] = useState(false);
+  useEffect(() => setEventScope(scope), [scope]);
+  const items = [...NAV_ITEMS, viewer
+    ? { href: `/u/${encodeURIComponent(viewer.handle)}`, label: "Profile", sublabel: "Your projects", icon: UserIcon }
+    : { href: "/login", label: "Sign in", sublabel: "Your Arrakis account", icon: UserIcon }];
+
+  async function logout() {
+    setSigningOut(true);
+    setLogoutError(false);
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("logout_failed");
+      setEventScope(null);
+      window.location.assign("/");
+    } catch {
+      setLogoutError(true);
+      setSigningOut(false);
+    }
+  }
   const pathname = usePathname();
   const isHomeFeed = pathname === "/";
 
@@ -52,7 +77,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </Link>
 
           <nav className="space-y-1">
-            {NAV_ITEMS.map(({ href, label, sublabel, icon: Icon }) => {
+            {items.map(({ href, label, sublabel, icon: Icon }) => {
               const active =
                 href === "/"
                   ? pathname === "/"
@@ -93,7 +118,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             })}
           </nav>
         </div>
-
+        {viewer && <button type="button" disabled={signingOut} onClick={logout}
+          className="self-start rounded-lg px-3 py-2 text-sm font-semibold text-ink underline">
+          {signingOut ? "Signing out…" : "Sign out"}
+        </button>}
       </aside>
 
       {/* Main Content */}
@@ -106,7 +134,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             : "pb-20 lg:pb-0"
         )}
       >
-        {children}
+        {logoutError && <p role="alert" className="px-4 py-2 text-sm text-crimson">Could not sign out. Please try again.</p>}
+        <ViewerContext.Provider value={{ viewer, scope }}>{children}</ViewerContext.Provider>
       </main>
 
       {/* Mobile Bottom Navigation (< 1024px) */}
@@ -117,16 +146,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           isHomeFeed ? "shrink-0 w-full" : "fixed inset-x-0 bottom-0"
         )}
       >
-        {NAV_ITEMS.map(({ href, label, icon: Icon }) => {
+        {items.map(({ href, label, icon: Icon }) => {
           const active =
             href === "/" ? pathname === "/" : pathname === href || pathname.startsWith(`${href}/`);
           return (
             <Link
+              prefetch={href === "/create" || href === "/login" ? false : undefined}
               key={href}
               href={href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "flex flex-col items-center gap-1 rounded-xl px-3 py-1.5 text-[11px] font-medium transition-colors",
+                "flex flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[11px] font-medium transition-colors",
                 active ? "text-accent font-semibold" : "text-muted hover:text-ink"
               )}
             >
@@ -135,6 +165,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </Link>
           );
         })}
+        {viewer && <button type="button" disabled={signingOut} onClick={logout}
+          className="rounded-lg px-1 py-2 text-[11px] font-semibold text-ink underline">
+          {signingOut ? "Signing out…" : "Sign out"}
+        </button>}
       </nav>
     </div>
   );

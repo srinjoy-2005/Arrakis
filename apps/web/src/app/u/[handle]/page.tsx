@@ -1,3 +1,4 @@
+import { getViewer } from "@/lib/auth";
 import type { Metadata } from "next";
 import { ProfileView } from "@/components/profile-view";
 import { fetchProfile, getFollowersForUser, getFollowingForUser } from "@/lib/data";
@@ -17,8 +18,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function ProfilePage({ params }: Props) {
   const { handle } = await params;
-  const viewerId = process.env.NEXT_PUBLIC_DEFAULT_USER_ID;
-  if (!viewerId) throw new Error("viewer_identity_unavailable");
+  const viewerId = (await getViewer())?.id;
   const profile = await fetchProfile(handle, viewerId);
   const [followers, following] = await Promise.all([
     getFollowersForUser(profile.user.id), getFollowingForUser(profile.user.id),

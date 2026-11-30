@@ -1,5 +1,7 @@
 "use client";
 
+import { SESSION_EXPIRED, SignInAgain, useSignIn, useViewer } from "./viewer";
+
 import type { Hackathon, Post } from "@arrakis/contracts";
 import Link from "next/link";
 import { useState } from "react";
@@ -32,6 +34,8 @@ export function HackathonsView({
   const [activeSharePost, setActiveSharePost] = useState<Post | null>(null);
 
   // Create Hackathon Modal State
+  const { viewer } = useViewer();
+  const signIn = useSignIn();
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [name, setName] = useState("");
   const [tag, setTag] = useState("");
@@ -69,7 +73,7 @@ export function HackathonsView({
       });
       const data = await res.json();
       if (!res.ok || !data.hackathon) {
-        setModalError(data.error || "Failed to create hackathon space");
+        setModalError(res.status === 401 ? SESSION_EXPIRED : data.error || "Failed to create hackathon space");
         return;
       }
       const created: Hackathon = data.hackathon;
@@ -122,6 +126,7 @@ export function HackathonsView({
           <button
             type="button"
             onClick={() => {
+              if (!viewer) return signIn();
               setModalError(null);
               setGeneratedInviteUrl(null);
               setCreateModalOpen(true);
@@ -507,7 +512,7 @@ export function HackathonsView({
                 </div>
 
                 {modalError && (
-                  <p className="text-xs font-semibold text-crimson">{modalError}</p>
+                  <p role="alert" className="text-xs font-semibold text-crimson">{modalError} {modalError === SESSION_EXPIRED && <SignInAgain />}</p>
                 )}
 
                 <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-border">

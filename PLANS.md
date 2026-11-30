@@ -8,7 +8,7 @@ Keep Arrakis focused on whether a project solves a real problem. The feed should
 
 ## Identity
 
-Use one persistent development user during local development. Custom sign-in will attach credentials and sessions to the same app user ID. Add ownership checks to write routes before public access.
+Custom email and password sign-in uses Postgres sessions and secure cookies over HTTPS. Participation requires sign-in. Browsing and external Try previews are public. A server-side command can attach credentials to an existing development user ID. Rate limiting, email verification, and password recovery are follow-up work.
 
 ## Interactions and media
 

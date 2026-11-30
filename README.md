@@ -9,23 +9,25 @@ Use Node.js 22 and a Supabase Postgres database for development.
 1. Install dependencies with `npm install`.
 2. If `apps/web/.env.local` is missing, copy `.env.example` to that path.
 3. Set `DATABASE_URL` to the PostgreSQL URI from the Supabase Connect panel. A password containing URI delimiters needs percent encoding. Keep credentials in the env file.
-4. Run `npm run db:migrate` and `npm run db:seed-dev`.
-5. Set `NEXT_PUBLIC_DEFAULT_USER_ID` to the numeric ID printed by the seed command, then run `npm run dev`.
+4. Run `npm run db:migrate`.
+5. Run `npm run dev` and open `https://localhost:3000`. Next.js sets up a local HTTPS certificate. Register from the Sign in screen.
 
-The seed command creates one development user and can be rerun. The development user is shared by the app until custom sign-in is implemented. Run the app locally or behind private access while writes are open.
+To sign in as an existing development user and keep its projects, run `npm run db:claim-dev -- <numeric-user-id> <email>` from a terminal. The command prompts for the password and refuses to replace an existing login. You can still run `npm run db:seed-dev` to create a development user before claiming it.
+
+Set `ARRAKIS_ORIGIN` to the exact HTTPS origin of your deployment (without a trailing slash). The app uses a host-only cookie over HTTPS. Email verification, password recovery, and auth rate limiting are tracked in the task board.
 
 ### Project media
 
 Publish accepts a YouTube link or an MP4 or WebM upload up to 40 MiB. You can add a custom thumbnail and up to eight screenshots as JPEG, PNG, or WebP files up to 5 MiB each. YouTube supplies the thumbnail when you leave it blank.
 
-For local uploads, set `SUPABASE_URL` to the project HTTPS URL and `SUPABASE_SECRET_KEY` to a server-side secret from the Supabase dashboard. Set `SUPABASE_STORAGE_BUCKET` to your public bucket name if it differs from `post-media`. Allow the listed formats and sizes on the bucket. Use `http://localhost:3000` for development until upload authorization is implemented. Postgres stores the URLs and Supabase Storage holds the files.
+For uploads, set `SUPABASE_URL` to the project HTTPS URL and `SUPABASE_SECRET_KEY` to a server-side secret from the Supabase dashboard. Set `SUPABASE_STORAGE_BUCKET` to your public bucket name if it differs from `post-media`. Allow the listed formats and sizes on the bucket. Sign in before uploading. Postgres stores the URLs and Supabase Storage holds the files.
 
 ## Current features
 
 - Publish, browse, search, and share projects. The default feed sorts by likes and recency, and the Following feed reads the follow graph.
 - View and edit profiles, follow users, and create hackathon listings with a start and end time.
 - Record project views, shares, and Try clicks. The leaderboard reads stored likes and reward points.
-- The schema supports likes, threaded comments, media references, and custom auth credentials and sessions. See [the task board](./TODOS.md) for the remaining app work.
+- Like projects from the feed or project page and post comments or replies in the project discussion. See [the task board](./TODOS.md) for the remaining app work.
 
 ## Repository layout
 

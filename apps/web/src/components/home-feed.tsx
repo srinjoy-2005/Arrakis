@@ -5,9 +5,11 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { FreshBuilds } from "./fresh-builds";
 import { SparklesIcon, TrophyIcon, VerifiedIcon } from "./icons";
+import { ProjectCommentsDialog } from "./project-comments-dialog";
 import { ReelCard } from "./reel-card";
 import { ShareSheet } from "./share-sheet";
 import { TrySheet } from "./try-sheet";
+import { useSignIn, useViewer } from "./viewer";
 import { cn } from "@/lib/utils";
 
 interface HomeFeedProps {
@@ -18,10 +20,13 @@ interface HomeFeedProps {
 }
 
 export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: HomeFeedProps) {
+  const { viewer } = useViewer();
+  const signIn = useSignIn();
   const [mode, setMode] = useState<"for_you" | "following">("for_you");
   const [items, setItems] = useState<FeedItem[]>(() => deduplicatePosts(initialItems));
   const [activeIndex, setActiveIndex] = useState(0);
   const [activeTryPost, setActiveTryPost] = useState<Post | null>(null);
+  const [discussionPost, setDiscussionPost] = useState<Post | null>(null);
   const [activeSharePost, setActiveSharePost] = useState<Post | null>(null);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const [followedSuggestions, setFollowedSuggestions] = useState<Record<string, boolean>>({});
@@ -53,6 +58,7 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: H
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (
+        discussionPost ||
         e.target instanceof HTMLInputElement ||
         e.target instanceof HTMLTextAreaElement ||
         e.target instanceof HTMLSelectElement
@@ -79,13 +85,15 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: H
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [activeIndex, items]);
+  }, [activeIndex, discussionPost, items]);
 
   async function handleSwitchMode(nextMode: "for_you" | "following") {
+    if (nextMode === "following" && !viewer) return signIn();
     const previousMode = mode;
     setMode(nextMode);
     try {
       const res = await fetch(`/api/feed?mode=${nextMode}`);
+      if (res.status === 401) { setMode(previousMode); return signIn(); }
       if (!res.ok) throw new Error("Feed unavailable");
       const data = await res.json();
       if (!Array.isArray(data.items)) throw new Error("Invalid feed response");
@@ -125,12 +133,17 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: H
   }
 
   async function handleToggleFollowUser(userId: string) {
+    if (!viewer) return signIn();
     const next = !followedSuggestions[userId];
     setFollowedSuggestions((prev) => ({ ...prev, [userId]: next }));
     try {
       const response = await fetch(`/api/follow/${encodeURIComponent(userId)}`, {
         method: next ? "POST" : "DELETE",
       });
+      if (response.status === 401) {
+        setFollowedSuggestions((previous) => ({ ...previous, [userId]: !next }));
+        return signIn();
+      }
       if (!response.ok) throw new Error("follow_write_failed");
     } catch {
       setFollowedSuggestions((prev) => ({ ...prev, [userId]: !next }));
@@ -216,9 +229,9 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: H
                 <p className="text-sm text-muted">
                   {mode === "following"
                     ? "Follow builders to see their latest releases."
-                    : "Projects will appear here once they have been added to the database."}
+                    : "New projects will appear here as other builders publish them."}
                 </p>
-                {mode === "following" && (
+                {mode === "following" ? (
                   <button
                     type="button"
                     onClick={() => handleSwitchMode("for_you")}
@@ -226,6 +239,10 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: H
                   >
                     Back to For You
                   </button>
+                ) : (
+                  <Link href="/explore" className="inline-block rounded-full bg-ink px-4 py-2 text-xs font-semibold text-dune">
+                    Explore projects
+                  </Link>
                 )}
               </div>
             </div>
@@ -244,6 +261,7 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: H
                   isActive={idx === activeIndex}
                   onTry={(it) => setActiveTryPost(it.post)}
                   onShare={(it) => setActiveSharePost(it.post)}
+                  onComments={(it) => setDiscussionPost(it.post)}
                 />
               </div>
             ))
@@ -253,21 +271,23 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: H
         {/* Right Context Rail (Desktop >= 1280px only — keeps mobile 100% single-reel fullscreen) */}
         <aside className="hidden xl:flex xl:w-[310px] xl:shrink-0 xl:flex-col xl:gap-4 xl:py-2 xl:overflow-y-auto">
           {/* Fresh Builds Spotlight */}
-          <div className="rounded-2xl bg-surface p-4 shadow-xs space-y-2.5">
-            <div className="flex items-center justify-between px-1">
-              <div>
-                <h2 className="font-display text-sm font-bold text-ink">Fresh Builds</h2>
-                <p className="text-[11px] text-muted">New launches from emerging builders</p>
+          {freshPosts.length > 0 && (
+            <div className="rounded-2xl bg-surface p-4 shadow-xs space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <div>
+                  <h2 className="font-display text-sm font-bold text-ink">Fresh Builds</h2>
+                  <p className="text-[11px] text-muted">New launches from emerging builders</p>
+                </div>
+                <Link
+                  href="/explore"
+                  className="text-xs font-semibold text-accent hover:underline"
+                >
+                  Explore →
+                </Link>
               </div>
-              <Link
-                href="/explore"
-                className="text-xs font-semibold text-accent hover:underline"
-              >
-                Explore →
-              </Link>
+              <FreshBuilds posts={freshPosts} />
             </div>
-            <FreshBuilds posts={freshPosts} />
-          </div>
+          )}
 
           {/* Builders to Follow */}
           <div className="rounded-2xl bg-surface p-4 shadow-xs space-y-3.5">
@@ -356,6 +376,15 @@ export function HomeFeed({ initialItems, freshPosts, suggestedUsers, notice }: H
         onClose={() => setActiveTryPost(null)}
         onTrialCompleted={handleTrialCompleted}
       />
+
+      {discussionPost && (
+        <ProjectCommentsDialog key={discussionPost.id} projectId={discussionPost.id} title={discussionPost.title}
+          onClose={() => setDiscussionPost(null)}
+          onCommentAdded={() => setItems((current) => current.map((item) => item.post.id === discussionPost.id
+            ? { ...item, post: { ...item.post, stats: { ...item.post.stats, comments: item.post.stats.comments + 1 } } }
+            : item))}
+        />
+      )}
 
       {/* Share Sheet */}
       <ShareSheet post={activeSharePost} onClose={() => setActiveSharePost(null)} />

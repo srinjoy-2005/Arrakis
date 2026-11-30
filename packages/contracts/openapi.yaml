@@ -1,28 +1,134 @@
 openapi: 3.1.0
 info:
-  title: Arrakis Shared API Contracts (Frozen v0)
+  title: Arrakis Shared API Contracts
   version: 0.1.0
-  description: >
-    Contract between Dev A (Ritam: apps/web + services/scoring) and
-    Dev B (Srinjoy: services/recommender + services/sandbox).
+  description: Shared API contracts for the Arrakis web app and services.
 servers:
-  - url: http://localhost:3000/api
-    description: Next.js BFF / Mock Gateway
+  - url: https://localhost:3000/api
+    description: Next.js API
   - url: http://localhost:4001
-    description: Recommender Service (FastAPI — Dev B)
+    description: Recommender Service (FastAPI)
   - url: http://localhost:4002
-    description: Sandbox Orchestrator (Node/Docker — Dev B)
+    description: Sandbox Orchestrator (Node/Docker)
   - url: http://localhost:4003
-    description: Scoring & Leaderboard Service (Node/TS — Dev A)
+    description: Scoring & Leaderboard Service (Node/TS)
 
 paths:
-  /feed/home:
+  /auth/register:
+    post:
+      summary: Create an account and set a session cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, username, password]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                username: { type: string, pattern: '^(?=.*[a-z_])[a-z0-9_]{3,32}$' }
+                password: { type: string, format: password, minLength: 15, maxLength: 128 }
+      responses:
+        "201": { $ref: "#/components/responses/NewSession" }
+        "400": { description: Invalid registration fields }
+        "403": { description: Invalid request origin }
+        "409": { description: Email or username unavailable }
+        "503": { description: Auth unavailable }
+  /auth/login:
+    post:
+      summary: Verify credentials and set a fresh session cookie
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                password: { type: string, format: password, maxLength: 128 }
+      responses:
+        "200": { $ref: "#/components/responses/NewSession" }
+        "400": { description: Invalid input }
+        "401": { description: Incorrect email or password }
+        "403": { description: Invalid request origin }
+        "503": { description: Auth unavailable }
+  /auth/logout:
+    post:
+      summary: Revoke the current session and clear the session cookie
+      responses:
+        "204": { description: Signed out }
+        "403": { description: Invalid request origin }
+        "503": { description: Auth unavailable }
+  /auth/session:
     get:
-      summary: Personalized 80/20 Home Feed with Reason attribution chips
+      summary: Read the current signed-in viewer
+      responses:
+        "200":
+          description: Current viewer or null
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AuthSessionResponse" }
+        "503": { description: Auth unavailable }
+  /posts/{id}/likes:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, pattern: '^[1-9][0-9]*$' }
+    get:
+      summary: Read the like count and current viewer state
+      responses:
+        "200": { description: ProjectLikeState }
+        "404": { description: Project not found }
+    put:
+      summary: Like a project as the current viewer
+      security: [{ arrakisSession: [] }]
+      responses:
+        "200": { description: ProjectLikeState }
+        "404": { description: Project not found }
+    delete:
+      summary: Remove the current viewer's like
+      security: [{ arrakisSession: [] }]
+      responses:
+        "200": { description: ProjectLikeState }
+        "404": { description: Project not found }
+  /posts/{id}/comments:
+    parameters:
+      - in: path
+        name: id
+        required: true
+        schema: { type: string, pattern: '^[1-9][0-9]*$' }
+    get:
+      summary: List comments and replies in comment ID order
       parameters:
         - in: query
-          name: userId
-          schema: { type: string, default: usr_ritam }
+          name: after
+          schema: { type: string, pattern: '^[1-9][0-9]*$' }
+      responses:
+        "200": { description: ProjectCommentsPage }
+        "404": { description: Project not found }
+    post:
+      summary: Post a comment or reply as the current viewer
+      security: [{ arrakisSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [body]
+              properties:
+                body: { type: string, minLength: 1, maxLength: 2000 }
+                parentId: { type: [string, "null"], pattern: '^[1-9][0-9]*$' }
+      responses:
+        "201": { description: ProjectComment }
+        "400": { description: Invalid comment }
+        "404": { description: Project or parent comment not found }
+  /feed/home:
+    get:
+      summary: Read the public home feed or the signed-in viewer’s Following feed
+      parameters:
         - in: query
           name: mode
           schema: { type: string, enum: [for_you, following], default: for_you }
@@ -51,6 +157,7 @@ paths:
   /follow/{userId}:
     post:
       summary: Follow a builder/tester (idempotent, nudges taste vector)
+      security: [{ arrakisSession: [] }]
       parameters:
         - in: path
           name: userId
@@ -61,6 +168,7 @@ paths:
           description: Follow state updated
     delete:
       summary: Unfollow user
+      security: [{ arrakisSession: [] }]
       parameters:
         - in: path
           name: userId
@@ -69,9 +177,29 @@ paths:
       responses:
         "200":
           description: Unfollowed
+  /posts:
+    post:
+      summary: Publish a project as the signed-in viewer
+      security: [{ arrakisSession: [] }]
+      responses:
+        "201": { description: Published project }
+        "401": { description: Sign-in required }
+    delete:
+      summary: Delete a project owned by the signed-in viewer
+      security: [{ arrakisSession: [] }]
+      parameters:
+        - in: query
+          name: id
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Project deleted }
+        "401": { description: Sign-in required }
+        "404": { description: No project owned by this viewer with that ID }
   /events:
     post:
-      summary: Batch telemetry events (view +0.2 | try +0.6 | review +1.0)
+      summary: Batch view, Try, and share events for the current session
+      security: [{ arrakisSession: [] }]
       responses:
         "202":
           description: Accepted
@@ -116,3 +244,36 @@ paths:
       responses:
         "200":
           description: LeaderboardResponse
+
+components:
+  securitySchemes:
+    arrakisSession:
+      type: apiKey
+      in: cookie
+      name: __Host-arrakis_session
+  responses:
+    NewSession:
+      description: Session issued for the viewer
+      headers:
+        Set-Cookie:
+          schema: { type: string }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/AuthSessionResponse" }
+  schemas:
+    AuthViewer:
+      type: object
+      required: [id, handle, displayName, avatarUrl]
+      properties:
+        id: { type: string }
+        handle: { type: string }
+        displayName: { type: string }
+        avatarUrl: { type: string }
+    AuthSessionResponse:
+      type: object
+      required: [viewer]
+      properties:
+        viewer:
+          oneOf:
+            - $ref: "#/components/schemas/AuthViewer"
+            - type: "null"

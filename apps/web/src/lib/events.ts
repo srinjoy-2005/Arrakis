@@ -1,41 +1,39 @@
 "use client";
 
-import type { EventType, TelemetryEvent } from "@arrakis/contracts";
-import { VIEWER_ID } from "./utils";
+import type { EventSubmission } from "@arrakis/contracts";
 
-const queue: TelemetryEvent[] = [];
+const queue: EventSubmission[] = [];
+let scope: string | null = null;
 let timer: ReturnType<typeof setTimeout> | null = null;
 
-function flush() {
+export function setEventScope(next: string | null) {
+  if (scope === next) return;
+  queue.length = 0;
+  if (timer) clearTimeout(timer);
   timer = null;
-  if (queue.length === 0) return;
-  const body = JSON.stringify({ events: queue.splice(0, queue.length) });
-  // sendBeacon survives page unloads; fall back to keepalive fetch.
-  if (typeof navigator !== "undefined" && navigator.sendBeacon) {
-    const ok = navigator.sendBeacon("/api/events", new Blob([body], { type: "application/json" }));
-    if (ok) return;
-  }
+  scope = next;
+}
+
+function flush() {
+  if (timer) clearTimeout(timer);
+  timer = null;
+  if (!scope || queue.length === 0) return;
+  const body = JSON.stringify({ sessionScope: scope, events: queue.splice(0, queue.length) });
+  if (navigator.sendBeacon?.("/api/events", new Blob([body], { type: "application/json" }))) return;
   void fetch("/api/events", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body,
-    keepalive: true,
+    method: "POST", headers: { "Content-Type": "application/json" }, body, keepalive: true,
   }).catch(() => undefined);
 }
 
-/** Batched, fire-and-forget telemetry (view dwell, try, upvote, share). */
-export function track(type: EventType, postId?: string, value?: number, targetUserId?: string) {
-  queue.push({ userId: VIEWER_ID, postId, targetUserId, type, value, ts: new Date().toISOString() });
-  if (!timer) timer = setTimeout(flush, 2000);
+export function track(type: EventSubmission["type"], postId?: string, value?: number) {
+  if (!scope || !postId || (type !== "view" && type !== "try" && type !== "share")) return;
+  queue.push({ postId, type, value, ts: new Date().toISOString() });
+  if (queue.length >= 100) flush();
+  else if (!timer) timer = setTimeout(flush, 2000);
 }
 
-export function queueEvent(evt: {
-  type: EventType;
-  postId?: string;
-  value?: number;
-  targetUserId?: string;
-}) {
-  track(evt.type, evt.postId, evt.value, evt.targetUserId);
+export function queueEvent(event: Pick<EventSubmission, "type" | "postId" | "value">) {
+  track(event.type, event.postId, event.value);
 }
 
 if (typeof document !== "undefined") {

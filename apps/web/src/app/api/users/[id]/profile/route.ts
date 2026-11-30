@@ -1,3 +1,4 @@
+import { requireWriteSession } from "@/lib/auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { dbUpdateUserProfile } from "@/lib/db";
 
@@ -6,8 +7,10 @@ export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
 
 export async function PATCH(req: NextRequest, context: Context) {
+  const session = await requireWriteSession(req);
+  if (session instanceof Response) return session;
   const { id } = await context.params;
-  if (id !== process.env.NEXT_PUBLIC_DEFAULT_USER_ID) {
+  if (id !== session.viewer.id) {
     return NextResponse.json({ error: "profile_identity_mismatch" }, { status: 403 });
   }
   let body: Record<string, unknown>;

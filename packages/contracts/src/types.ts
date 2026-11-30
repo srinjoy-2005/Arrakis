@@ -92,7 +92,8 @@ export interface DemoConfig {
 }
 
 export interface PostHealthTelemetry {
-  uptimePct: number;
+  /** Present only when uptime has been measured. */
+  uptimePct?: number;
   p50LatencyMs: number;
   p95LatencyMs: number;
   crashRate: number;
@@ -124,6 +125,7 @@ export interface Post {
   tags: string[];
   indexingStatus: "pending" | "ready" | "failed";
   stats: PostStats;
+  viewerHasLiked?: boolean;
   health: PostHealthTelemetry;
   postScore: number;
   /** Dual-Scoring & Outer-Shell Telemetry fields */
@@ -147,6 +149,26 @@ export interface Post {
   gitCommitSha?: string;
   createdAt: string;
 }
+
+export interface ProjectLikeState {
+  liked: boolean;
+  count: number;
+}
+
+export interface ProjectComment {
+  id: string;
+  parentId: string | null;
+  author: Pick<UserRef, "id" | "handle" | "displayName">;
+  body: string | null;
+  createdAt: string;
+}
+
+export interface ProjectCommentsPage {
+  comments: ProjectComment[];
+  nextCursor: string | null;
+}
+
+export const PROJECT_COMMENT_MAX_LENGTH = 2000;
 
 export interface Hackathon {
   id: string;
@@ -359,3 +381,27 @@ export interface StoredGitHashRecord {
   registeredAt: string;
 }
 
+
+export interface AuthViewer {
+  id: string;
+  handle: string;
+  displayName: string;
+  avatarUrl: string;
+}
+
+export interface LoginInput {
+  email: string;
+  password: string;
+}
+
+export interface RegisterInput extends LoginInput {
+  username: string;
+}
+
+export interface AuthSessionResponse {
+  viewer: AuthViewer | null;
+}
+
+export type ProjectPublishInput = Omit<UploadPostInput, "authorId">;
+export type EventSubmission = Omit<TelemetryEvent, "userId" | "targetUserId">;
+export type TelemetrySubmission = Omit<TelemetryPayload, "user_id">;

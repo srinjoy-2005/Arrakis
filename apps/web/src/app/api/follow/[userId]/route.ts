@@ -1,3 +1,4 @@
+import { requireWriteSession } from "@/lib/auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { toggleFollow } from "@/lib/data";
 
@@ -16,15 +17,16 @@ async function forward(method: "POST" | "DELETE", userId: string, followerId: st
   }
 }
 
-const viewer = (req: NextRequest) =>
-  req.nextUrl.searchParams.get("followerId") ?? process.env.NEXT_PUBLIC_DEFAULT_USER_ID ?? "";
-
 export async function POST(req: NextRequest, ctx: Ctx) {
+  const session = await requireWriteSession(req);
+  if (session instanceof Response) return session;
   const { userId } = await ctx.params;
-  return forward("POST", userId, viewer(req));
+  return forward("POST", userId, session.viewer.id);
 }
 
 export async function DELETE(req: NextRequest, ctx: Ctx) {
+  const session = await requireWriteSession(req);
+  if (session instanceof Response) return session;
   const { userId } = await ctx.params;
-  return forward("DELETE", userId, viewer(req));
+  return forward("DELETE", userId, session.viewer.id);
 }

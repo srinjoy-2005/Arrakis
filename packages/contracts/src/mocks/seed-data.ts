@@ -1045,14 +1045,15 @@ export function getMockLeaderboard(
           trialUpvotes3x: post.stats.trialUpvotes,
           trialConversionRate: Number((post.stats.tries / Math.max(post.stats.views, 1)).toFixed(2)),
           workedRate: 0.94,
-          uptimePct: post.health.uptimePct,
+          uptimePct: post.health.uptimePct ?? 0,
           freshnessDecay: 0.92,
           popularityScore: post.popularityScore,
           usabilityScore: post.usabilityScore,
           dailyLeaderboardScore: post.dailyLeaderboardScore,
           formulaSummary:
             type === "useful"
-              ? `Usability S_use=${(post.usabilityScore ?? 0).toFixed(2)} · ${post.sandboxMultiRuns ?? 0} multi-runs · ${post.health.uptimePct}% proxy health`
+              ? `Usability S_use=${(post.usabilityScore ?? 0).toFixed(2)} · ${post.sandboxMultiRuns ?? 0} multi-runs` +
+                (post.health.uptimePct === undefined ? "" : ` · ${post.health.uptimePct}% proxy health`)
               : type === "popular"
                 ? `Popularity S_pop=${(post.popularityScore ?? 0).toFixed(0)} · ${weightedVotes} weighted votes · ${post.sharesCount ?? 0} shares`
                 : `${post.stats.trialUpvotes} trial upvotes (×3) + ${passive} passive (×1) · S_use=${(post.usabilityScore ?? 0).toFixed(2)}`,

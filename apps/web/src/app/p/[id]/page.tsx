@@ -1,3 +1,4 @@
+import { getViewer } from "@/lib/auth";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
@@ -34,7 +35,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function PostPage({ params }: Props) {
   const { id } = await params;
-  const post = await getLivePost(id);
+  const post = await getLivePost(id, (await getViewer())?.id);
   if (!post) notFound();
 
   const jsonLd = {
@@ -55,7 +56,7 @@ export default async function PostPage({ params }: Props) {
     <div className="mx-auto max-w-[1040px] px-4 sm:px-6 py-6 lg:py-9">
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }}
       />
 
       <article className="space-y-5">

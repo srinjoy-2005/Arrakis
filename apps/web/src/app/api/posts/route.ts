@@ -1,21 +1,26 @@
+import { requireWriteSession } from "@/lib/auth";
 import { NextResponse, type NextRequest } from "next/server";
-import type { UploadPostInput } from "@arrakis/contracts";
+import type { ProjectPublishInput } from "@arrakis/contracts";
 import { isHttpsMediaUrl, MAX_SCREENSHOTS } from "@/lib/project-media";
 import { createPost, deletePost } from "@/lib/data";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(req: NextRequest) {
-  let body: Partial<UploadPostInput>;
+  const session = await requireWriteSession(req);
+  if (session instanceof Response) return session;
+  let body: Partial<ProjectPublishInput>;
   try {
-    body = (await req.json()) as Partial<UploadPostInput>;
+    body = (await req.json()) as Partial<ProjectPublishInput>;
   } catch {
     return NextResponse.json({ error: "invalid_json" }, { status: 400 });
   }
-  if (!body.authorId || !body.title?.trim() || !body.problemStatement?.trim() ||
-      !body.videoUrl?.trim() || !body.demo?.target?.trim()) {
+  if (!body || typeof body.title !== "string" || !body.title.trim() ||
+      typeof body.problemStatement !== "string" || !body.problemStatement.trim() ||
+      typeof body.videoUrl !== "string" || !body.videoUrl.trim() ||
+      typeof body.demo?.target !== "string" || !body.demo.target.trim()) {
     return NextResponse.json(
-      { error: "authorId, title, problemStatement, videoUrl and demo target are required" },
+      { error: "title, problemStatement, videoUrl and demo target are required" },
       { status: 400 },
     );
   }
@@ -35,7 +40,7 @@ export async function POST(req: NextRequest) {
   try {
     const result = await createPost({
       ...body,
-      authorId: body.authorId,
+      authorId: session.viewer.id,
       title: body.title,
       problemStatement: body.problemStatement,
       videoUrl: body.videoUrl,
@@ -59,13 +64,14 @@ export async function POST(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
+  const session = await requireWriteSession(req);
+  if (session instanceof Response) return session;
   const id = req.nextUrl.searchParams.get("id");
-  const authorId = req.nextUrl.searchParams.get("authorId");
-  if (!id || !authorId) {
-    return NextResponse.json({ error: "id and authorId are required" }, { status: 400 });
+  if (!id) {
+    return NextResponse.json({ error: "id is required" }, { status: 400 });
   }
   try {
-    const deleted = await deletePost(id, authorId);
+    const deleted = await deletePost(id, session.viewer.id);
     return NextResponse.json({ deleted }, { status: deleted ? 200 : 404 });
   } catch (error) {
     console.error("[posts] delete failed", error);
