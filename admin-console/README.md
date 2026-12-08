@@ -18,6 +18,7 @@ The server binds only to `127.0.0.1`, validates Host and Origin, and has no writ
 - Select 24 hours, 7 days, 30 days, or all time. Refresh manually for new data.
 - Search posts by title, builder, or category; sort by activity, views, previews, or publication date.
 - Select a post to see event counts, distinct event actors, feed and preview dwell, social activity, exit feedback, engagement tiers, and reported preflight checks.
+- Preview exits include unanswered prompts. The overview and each post show an explicit **No feedback selected** count; these records still contain saved activity. Filter the timeline to **Preview exit** and expand a record to see its `quick_feedback_tag: null`. A missing tag can come from the prompt timeout or opening another preview before responding; it does not mean Buggy.
 - Compare daily activity in UTC, filter the timeline by event type, and inspect the exact stored JSON. Timeline times use your browser's timezone.
 - Load older events in pages of 50. Export downloads **only the loaded events** with window and filter metadata.
 

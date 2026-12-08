@@ -16,6 +16,8 @@ export interface AdminPostSummary {
   likes_removed: number;
   comments_added: number;
   previews: number;
+  /** Preview exit snapshots whose quick_feedback_tag is absent or null. */
+  no_feedback: number;
   average_feed_dwell: number | null;
   average_preview_dwell: number | null;
   average_bursts: number | null;

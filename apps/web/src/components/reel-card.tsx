@@ -7,7 +7,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import {
   BookmarkIcon,
-  CloseIcon,
   MessageIcon,
   PlayIcon,
   ShareIcon,
@@ -17,7 +16,8 @@ import {
 import { ProjectLikeButton } from "./project-like-button";
 import { ReasonChip } from "./reason-chip";
 import { queueEvent } from "@/lib/events";
-import { cn, compact, getYouTubeEmbedUrl, getYouTubeThumbnailUrl } from "@/lib/utils";
+import { cn, compact, extractYouTubeId, getYouTubeThumbnailUrl, isYouTubeShort } from "@/lib/utils";
+import { loadYouTubeIframeApi, YT_STATE, type YouTubePlayerInstance } from "@/lib/youtube-player";
 
 interface ReelCardProps {
   item: FeedItem;
@@ -45,9 +45,14 @@ export function ReelCard({ item, isActive, onTry, onShare, onComments }: ReelCar
   const showPop = typeof popularityScore === "number" && Number.isFinite(popularityScore);
   const { viewer } = useViewer();
   const signIn = useSignIn();
+  const MAX_AUTO_PLAYS = 2;
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const playerDialog = useRef<HTMLDialogElement>(null);
-  const ytEmbedUrl = getYouTubeEmbedUrl(post.videoUrl);
+  const ytHostRef = useRef<HTMLDivElement | null>(null);
+  const ytPlayerRef = useRef<YouTubePlayerInstance | null>(null);
+  const ytReadyRef = useRef(false);
+  const playsCompletedRef = useRef(0);
+  const ytId = extractYouTubeId(post.videoUrl);
+  const isShort = isYouTubeShort(post.videoUrl);
   const youtubePoster = getYouTubeThumbnailUrl(post.videoUrl);
   const poster = youtubePoster && (!post.thumbUrl || post.thumbUrl === youtubePoster)
     ? youtubePoster.replace("/hqdefault.jpg", "/maxresdefault.jpg")
@@ -56,15 +61,18 @@ export function ReelCard({ item, isActive, onTry, onShare, onComments }: ReelCar
   const saved = Boolean(item.viewerState?.saved);
   const [following, setFollowing] = useState(Boolean(item.viewerState?.followingAuthor));
   const [muted, setMuted] = useState(true);
+  const mutedRef = useRef(muted);
+  mutedRef.current = muted;
   const [paused, setPaused] = useState(true);
-  const [playerOpen, setPlayerOpen] = useState(false);
+  const [ytStarted, setYtStarted] = useState(false);
   const [failedPoster, setFailedPoster] = useState<string>();
   const posterSrc = failedPoster === poster && youtubePoster !== poster ? youtubePoster : poster;
   const mediaClass = "absolute inset-0 h-full w-full object-cover opacity-90";
 
   // Poster-first lazy media lifecycle for native videos
   useEffect(() => {
-    if (ytEmbedUrl) return;
+    if (ytId) return;
+    playsCompletedRef.current = 0;
     if (!isActive) {
       setPaused(true);
       return;
@@ -75,7 +83,98 @@ export function ReelCard({ item, isActive, onTry, onShare, onComments }: ReelCar
     if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       void video.play().catch(() => setPaused(true));
     }
-  }, [isActive, post.videoUrl, ytEmbedUrl]);
+  }, [isActive, post.videoUrl, ytId]);
+
+  // Inline YouTube IFrame Player API lifecycle with two-play limit
+  useEffect(() => {
+    if (!ytId) return;
+    playsCompletedRef.current = 0;
+    ytReadyRef.current = false;
+
+    if (!isActive) {
+      setPaused(true);
+      setYtStarted(false);
+      return;
+    }
+
+    let cancelled = false;
+    const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+    void loadYouTubeIframeApi()
+      .then((YT) => {
+        if (cancelled || !ytHostRef.current) return;
+        const mountEl = document.createElement("div");
+        mountEl.className = "h-full w-full";
+        ytHostRef.current.replaceChildren(mountEl);
+
+        ytPlayerRef.current = new YT.Player(mountEl, {
+          host: "https://www.youtube-nocookie.com",
+          videoId: ytId,
+          playerVars: {
+            autoplay: prefersReducedMotion ? 0 : 1,
+            controls: 0,
+            disablekb: 1,
+            fs: 0,
+            modestbranding: 1,
+            playsinline: 1,
+            rel: 0,
+            mute: 1,
+            origin: window.location.origin,
+          },
+          events: {
+            onReady: ({ target }) => {
+              if (cancelled) return;
+              ytReadyRef.current = true;
+              if (mutedRef.current) target.mute();
+              else {
+                target.unMute();
+                target.setVolume(100);
+              }
+              if (!prefersReducedMotion) {
+                target.playVideo();
+              }
+            },
+            onStateChange: ({ target, data }) => {
+              if (cancelled) return;
+              if (data === YT_STATE.PLAYING) {
+                setPaused(false);
+                setYtStarted(true);
+              } else if (data === YT_STATE.PAUSED) {
+                setPaused(true);
+              } else if (data === YT_STATE.ENDED) {
+                playsCompletedRef.current += 1;
+                if (playsCompletedRef.current < MAX_AUTO_PLAYS) {
+                  target.seekTo(0, true);
+                  target.playVideo();
+                } else {
+                  target.seekTo(0, true);
+                  target.pauseVideo();
+                  setPaused(true);
+                }
+              }
+            },
+            onError: () => {
+              if (!cancelled) setPaused(true);
+            },
+          },
+        });
+      })
+      .catch(() => {
+        if (!cancelled) setPaused(true);
+      });
+
+    return () => {
+      cancelled = true;
+      ytReadyRef.current = false;
+      try {
+        ytPlayerRef.current?.destroy();
+      } catch {
+        // Ignore cleanup errors if iframe already detached
+      }
+      ytPlayerRef.current = null;
+      ytHostRef.current?.replaceChildren();
+    };
+  }, [isActive, ytId]);
 
   // Dwell telemetry
   useEffect(() => {
@@ -104,13 +203,46 @@ export function ReelCard({ item, isActive, onTry, onShare, onComments }: ReelCar
     }
   }
 
-  function handleVideoClick() {
+  function handlePlayPause() {
+    if (ytId) {
+      const player = ytPlayerRef.current;
+      if (!player || !ytReadyRef.current) return;
+      if (paused) {
+        if (playsCompletedRef.current >= 2) {
+          playsCompletedRef.current = 1;
+          player.seekTo(0, true);
+        }
+        player.playVideo();
+      } else {
+        player.pauseVideo();
+      }
+      return;
+    }
+
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
+      if (playsCompletedRef.current >= 2) {
+        playsCompletedRef.current = 1;
+        video.currentTime = 0;
+      }
       void video.play().catch(() => setPaused(true));
     } else {
       video.pause();
+    }
+  }
+
+  function handleToggleMute(e: React.MouseEvent) {
+    e.stopPropagation();
+    const next = !muted;
+    setMuted(next);
+    if (ytId && ytPlayerRef.current && ytReadyRef.current) {
+      if (next) {
+        ytPlayerRef.current.mute();
+      } else {
+        ytPlayerRef.current.unMute();
+        ytPlayerRef.current.setVolume(100);
+      }
     }
   }
 
@@ -120,58 +252,130 @@ export function ReelCard({ item, isActive, onTry, onShare, onComments }: ReelCar
       data-post-id={post.id}
       className="relative h-full w-full max-w-[440px] mx-auto sm:rounded-2xl bg-ink text-dune overflow-hidden shadow-md flex flex-col justify-between"
     >
-      {/* Posters and native video share the same crop and frame. */}
+      {/* Posters and media share the 9:16 frame; landscape YouTube videos fit inside with a soft poster fill. */}
       <div className="absolute inset-0 bg-ink">
-        {posterSrc && (
-          <img
-            src={posterSrc}
-            alt=""
-            loading={isActive ? "eager" : "lazy"}
-            decoding="async"
-            onError={() => {
-              if (youtubePoster && posterSrc === poster) setFailedPoster(poster);
-            }}
-            onLoad={(event) => {
-              if (youtubePoster && posterSrc === poster && poster.endsWith("/maxresdefault.jpg") &&
-                event.currentTarget.naturalWidth <= 120) setFailedPoster(poster);
-            }}
-            className={mediaClass}
-          />
+        {ytId && !isShort ? (
+          <>
+            {posterSrc && (
+              <img
+                src={posterSrc}
+                alt=""
+                loading={isActive ? "eager" : "lazy"}
+                decoding="async"
+                onError={() => {
+                  if (youtubePoster && posterSrc === poster) setFailedPoster(poster);
+                }}
+                onLoad={(event) => {
+                  if (youtubePoster && posterSrc === poster && poster.endsWith("/maxresdefault.jpg") &&
+                    event.currentTarget.naturalWidth <= 120) setFailedPoster(poster);
+                }}
+                className="absolute inset-0 h-full w-full object-cover scale-110 blur-2xl opacity-45"
+              />
+            )}
+            <div className="absolute inset-0 flex items-center justify-center">
+              <div className="relative w-full aspect-video max-h-full overflow-hidden bg-ink">
+                {posterSrc && (!isActive || !ytStarted) && (
+                  <img
+                    src={posterSrc}
+                    alt=""
+                    loading={isActive ? "eager" : "lazy"}
+                    decoding="async"
+                    className="absolute inset-0 h-full w-full object-contain"
+                  />
+                )}
+                {isActive && (
+                  <div
+                    ref={ytHostRef}
+                    className="pointer-events-none absolute inset-0 h-full w-full [&>iframe]:h-full [&>iframe]:w-full [&>iframe]:border-0"
+                  />
+                )}
+              </div>
+            </div>
+          </>
+        ) : ytId ? (
+          <>
+            {posterSrc && (
+              <img
+                src={posterSrc}
+                alt=""
+                loading={isActive ? "eager" : "lazy"}
+                decoding="async"
+                onError={() => {
+                  if (youtubePoster && posterSrc === poster) setFailedPoster(poster);
+                }}
+                onLoad={(event) => {
+                  if (youtubePoster && posterSrc === poster && poster.endsWith("/maxresdefault.jpg") &&
+                    event.currentTarget.naturalWidth <= 120) setFailedPoster(poster);
+                }}
+                className={mediaClass}
+              />
+            )}
+
+            {isActive && (
+              <div
+                ref={ytHostRef}
+                className="pointer-events-none absolute inset-0 h-full w-full [&>iframe]:h-full [&>iframe]:w-full [&>iframe]:border-0"
+              />
+            )}
+          </>
+        ) : (
+          <>
+            {posterSrc && (
+              <img
+                src={posterSrc}
+                alt=""
+                loading={isActive ? "eager" : "lazy"}
+                decoding="async"
+                className="absolute inset-0 h-full w-full object-cover scale-110 blur-2xl opacity-45"
+              />
+            )}
+            {posterSrc && (!isActive || paused) && (
+              <img
+                src={posterSrc}
+                alt=""
+                loading={isActive ? "eager" : "lazy"}
+                decoding="async"
+                className="absolute inset-0 h-full w-full object-contain"
+              />
+            )}
+            {post.videoUrl && isActive && (
+              <video
+                ref={videoRef}
+                src={post.videoUrl}
+                preload="metadata"
+                width={440}
+                height={782}
+                muted={muted}
+                playsInline
+                onPlaying={() => setPaused(false)}
+                onPause={() => setPaused(true)}
+                onEmptied={() => setPaused(true)}
+                onEnded={(e) => {
+                  playsCompletedRef.current += 1;
+                  const video = e.currentTarget;
+                  if (playsCompletedRef.current < MAX_AUTO_PLAYS) {
+                    video.currentTime = 0;
+                    void video.play().catch(() => setPaused(true));
+                  } else {
+                    video.currentTime = 0;
+                    video.pause();
+                    setPaused(true);
+                  }
+                }}
+                className="relative z-0 h-full w-full object-contain"
+              />
+            )}
+          </>
         )}
 
-        {!ytEmbedUrl && post.videoUrl && isActive && (
-          <video
-            ref={videoRef}
-            src={post.videoUrl}
-            preload="metadata"
-            width={440}
-            height={782}
-            loop
-            muted={muted}
-            playsInline
-            onPlaying={() => setPaused(false)}
-            onPause={() => setPaused(true)}
-            onEmptied={() => setPaused(true)}
-            className={mediaClass}
-          />
-        )}
-
-        {(ytEmbedUrl || (isActive && post.videoUrl)) && (
+        {isActive && (ytId || post.videoUrl) && (
           <button
             type="button"
-            onClick={() => {
-              if (ytEmbedUrl) {
-                playerDialog.current?.showModal();
-                setPlayerOpen(true);
-              } else {
-                handleVideoClick();
-              }
-            }}
-            aria-haspopup={ytEmbedUrl ? "dialog" : undefined}
-            aria-label={ytEmbedUrl || paused ? `Play video for ${post.title}` : `Pause video for ${post.title}`}
+            onClick={handlePlayPause}
+            aria-label={paused ? `Play video for ${post.title}` : `Pause video for ${post.title}`}
             className="absolute inset-0 grid place-items-center focus-visible:outline-2 focus-visible:-outline-offset-4 focus-visible:outline-dune"
           >
-            {(ytEmbedUrl || paused) && (
+            {paused && (
               <span className="grid size-14 place-items-center rounded-full bg-surface text-ink shadow-md">
                 <PlayIcon aria-hidden="true" className="size-6 translate-x-0.5" />
               </span>
@@ -179,40 +383,6 @@ export function ReelCard({ item, isActive, onTry, onShare, onComments }: ReelCar
           </button>
         )}
       </div>
-
-      {ytEmbedUrl && (
-        <dialog
-          ref={playerDialog}
-          aria-label={`Video for ${post.title}`}
-          className="fixed inset-0 m-auto max-h-[90dvh] w-[calc(100%_-_1.5rem)] max-w-3xl overscroll-contain rounded-2xl border border-border bg-surface p-0 text-ink backdrop:overflow-hidden backdrop:overscroll-contain backdrop:bg-ink/70"
-          onClose={() => setPlayerOpen(false)}
-          onClick={(event) => {
-            if (event.target === event.currentTarget) event.currentTarget.close();
-          }}
-          onKeyDown={(event) => event.stopPropagation()}
-        >
-          <div>
-            <div className="flex items-center justify-between gap-3 px-4 py-2">
-              <p className="font-display font-semibold text-balance">{post.title}</p>
-              <form method="dialog">
-                <button type="submit" aria-label="Close video" className="grid size-11 place-items-center rounded-full hover:bg-dune">
-                  <CloseIcon aria-hidden="true" className="size-5" />
-                </button>
-              </form>
-            </div>
-            {playerOpen && (
-              <iframe
-                title={`${post.title} on YouTube`}
-                src={`${ytEmbedUrl}&autoplay=1`}
-                className="block aspect-video min-h-[200px] w-full border-0 bg-ink"
-                sandbox="allow-scripts allow-same-origin allow-presentation"
-                allow="autoplay; encrypted-media; picture-in-picture"
-                allowFullScreen
-              />
-            )}
-          </div>
-        </dialog>
-      )}
 
       {/* Top Overlay Bar: Reason Attribution + Category & Sound */}
       <div className="relative z-feed flex items-start justify-between gap-2 p-2.5 sm:p-3.5">
@@ -225,13 +395,10 @@ export function ReelCard({ item, isActive, onTry, onShare, onComments }: ReelCar
             <span className="rounded-full bg-ink/85 px-2.5 py-1 text-[10px] sm:text-[11px] font-semibold text-dune">
               {MODE_LABEL[post.demo.mode] ?? "Live Demo"}
             </span>
-            {!ytEmbedUrl && post.videoUrl && (
+            {(ytId || post.videoUrl) && (
               <button
                 type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMuted((m) => !m);
-                }}
+                onClick={handleToggleMute}
                 aria-label={muted ? "Unmute pitch video" : "Mute pitch video"}
                 className="rounded-full bg-ink/85 px-2.5 py-1 text-[10px] sm:text-[11px] font-semibold text-dune hover:bg-ink transition-colors"
               >

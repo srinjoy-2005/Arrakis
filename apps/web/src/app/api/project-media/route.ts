@@ -1,6 +1,7 @@
 import { requireWriteSession } from "@/lib/auth";
 import { NextResponse, type NextRequest } from "next/server";
 import { MAX_IMAGE_BYTES, MAX_VIDEO_BYTES } from "@/lib/project-media";
+import { getStorageConfig } from "@/lib/storage";
 
 const formats = {
   "video/mp4": { extension: "mp4", matches: (b: Buffer) => b.subarray(4, 8).toString() === "ftyp" },
@@ -21,16 +22,8 @@ function fail(error: string, status: number) {
 export async function POST(req: NextRequest) {
   const session = await requireWriteSession(req);
   if (session instanceof Response) return session;
-  const origin = process.env.SUPABASE_URL;
-  const key = process.env.SUPABASE_SECRET_KEY;
-  const bucket = process.env.SUPABASE_STORAGE_BUCKET || "post-media";
-  if (!origin || !URL.canParse(origin) || !key?.startsWith("sb_secret_") || !/^[a-zA-Z0-9_-]+$/.test(bucket)) {
-    return fail("Set the Supabase Storage credentials and bucket in apps/web/.env.local.", 503);
-  }
-  const storage = new URL(origin);
-  if (storage.protocol !== "https:" || !storage.hostname.endsWith(".supabase.co") || storage.username || storage.password) {
-    return fail("SUPABASE_URL must be your HTTPS Supabase project URL.", 503);
-  }
+  let storage: ReturnType<typeof getStorageConfig>;
+  try { storage = getStorageConfig(); } catch { return fail("Set valid Supabase Storage credentials in apps/web/.env.local.", 503); }
 
   const type = req.headers.get("content-type") ?? "";
   const format = Object.hasOwn(formats, type) ? formats[type as keyof typeof formats] : undefined;
@@ -57,10 +50,11 @@ export async function POST(req: NextRequest) {
     const file = Buffer.concat(chunks, length);
     if (!format.matches(file)) return fail("The file content does not match its selected format.", 415);
 
-    const path = `${bucket}/projects/${session.viewer.id}/${crypto.randomUUID()}.${format.extension}`;
+    const objectKey = `projects/${session.viewer.id}/${crypto.randomUUID()}.${format.extension}`;
+    const path = `${encodeURIComponent(storage.bucket)}/${objectKey.split("/").map(encodeURIComponent).join("/")}`;
     const response = await fetch(`${storage.origin}/storage/v1/object/${path}`, {
       method: "POST",
-      headers: { apikey: key, "content-type": type, "x-upsert": "false" },
+      headers: { apikey: storage.key, "content-type": type, "x-upsert": "false" },
       body: file,
       redirect: "error",
       signal: AbortSignal.any([req.signal, AbortSignal.timeout(60_000)]),

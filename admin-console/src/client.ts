@@ -55,7 +55,7 @@ function eventDescription(event: AdminEvent): string {
   if (event.event_type === "sandbox_telemetry") {
     const dwell = typeof d.active_dwell_seconds === "number" ? `${number(d.active_dwell_seconds)}s active` : "Dwell unknown";
     const bursts = typeof d.interaction_bursts === "number" ? `${number(d.interaction_bursts)} bursts` : "Bursts unknown";
-    return `${dwell} · ${bursts} · ${String(d.run_tier ?? "Unclassified")} · ${String(d.quick_feedback_tag ?? "No feedback")}`;
+    return `${dwell} · ${bursts} · ${String(d.run_tier ?? "Unclassified")} · ${String(d.quick_feedback_tag ?? "No feedback selected (activity saved)")}`;
   }
   if (event.event_type === "comment_created") return d.parent_id ? `Reply to comment #${String(d.parent_id)}` : `Comment #${String(d.comment_id ?? "unknown")}`;
   return event.event_type === "try_clicked" ? "Run form submitted; completion unverified" : event.event_type === "share" ? "Link copied or native share resolved" : "State change recorded";
@@ -76,11 +76,12 @@ function renderDetail() {
     ${metric("Feed views", number(p.views), `${number(p.average_feed_dwell, "s")} average card dwell`)}
     ${metric("Distinct people", number(p.actors), "Across stored events for this post")}
     ${metric("CLI/API Try attempts", number(p.tries), "Web preview opens are not included")}
-    ${metric("Preview records", number(p.previews), `${number(p.average_preview_dwell, "s")} average active dwell`)}
+    ${metric("Preview exits", number(p.previews), `${number(p.average_preview_dwell, "s")} average active dwell`)}
     ${metric("Shares", number(p.shares), "Copies and native shares combined")}
     ${metric("Exit feedback", number(feedback), feedback ? `${number(p.works_great / feedback * 100, "%")} Works great among responses` : "No responses in this window")}
     </div><div class="split"><section><h3>Social activity</h3><dl class="stats">${pair("Like events / unlike events", `${p.likes_added} / ${p.likes_removed}`)}${pair("Comments and replies added", p.comments_added)}${pair("Current likes · all time", p.current_likes)}${pair("Current visible comments · all time", p.current_comments)}</dl></section>
-    <section><h3>Inside the preview</h3><dl class="stats">${pair("Works great / Buggy", `${p.works_great} / ${p.buggy}`)}${pair("Bounce / Single / Multi", `${p.bounce} / ${p.single} / ${p.multi}`)}${pair("Average interaction bursts", number(p.average_bursts))}${pair("Reported healthy / failed checks", `${p.healthy_checks} / ${p.failed_checks}`)}</dl></section></div>
+    <section><h3>Inside the preview</h3><dl class="stats">${pair("Works great / Buggy", `${p.works_great} / ${p.buggy}`)}${pair("No feedback selected · activity saved", number(p.no_feedback))}${pair("Bounce / Single / Multi", `${p.bounce} / ${p.single} / ${p.multi}`)}${pair("Average interaction bursts", number(p.average_bursts))}${pair("Reported healthy / failed checks", `${p.healthy_checks} / ${p.failed_checks}`)}</dl></section></div>
+    <p class="note separated">All preview exits count above, including those without a feedback selection. The 2.5-second prompt timeout saves activity with no feedback tag; opening another preview before responding can do the same. A missing tag is not a negative rating. Filter the timeline to Preview exit to inspect these records.</p>
     <p class="note separated">${p.events ? `Last recorded interaction: ${escape(date(p.last_event!))}. ` : "No recorded interactions in this window. "}Preview activity is estimated from the surrounding browser UI. Counts are independent signals; they do not form a verified conversion funnel.</p></article>
     <section class="panel"><div class="split"><div><h3>Activity by day · UTC</h3>${detail.daily.length ? `<ul class="activity">${detail.daily.map(day => `<li><span>${escape(day.day)}</span><meter min="0" max="${highestDay}" value="${day.events}" aria-label="${escape(day.day)}: ${day.events} events">${day.events}</meter><strong>${number(day.events)}</strong></li>`).join("")}</ul>` : '<p class="note">Activity will appear when events are stored.</p>'}</div><div><h3>Signal mix</h3><dl class="stats">${detail.event_types.map(type => pair(labels[type.type] ?? type.type, number(type.count))).join("") || pair("Stored events", 0)}</dl></div></div></section>
     <section class="panel"><div class="panel-heading"><div><p class="eyebrow">Inspect the evidence</p><h3 id="timeline-title">Interaction timeline</h3></div><div class="event-toolbar"><label for="event-type">Event type<select id="event-type"><option value="">All events</option>${detail.event_types.map(type => `<option value="${escape(type.type)}" ${eventType === type.type ? "selected" : ""}>${escape(labels[type.type] ?? type.type)} (${type.count})</option>`).join("")}</select></label><button id="export" type="button">Export loaded events</button></div></div>
@@ -146,11 +147,11 @@ async function refresh() {
     const result = await api<AdminOverview>(`/api/posts?period=${period()}`);
     if (request !== overviewRequest) return;
     posts = result.posts;
-    const total = (key: "events" | "views" | "previews") => posts.reduce((sum, post) => sum + post[key], 0);
+    const total = (key: "events" | "views" | "previews" | "no_feedback") => posts.reduce((sum, post) => sum + post[key], 0);
     element("overview").innerHTML = metric("Published posts", number(posts.length), `${posts.filter(p => p.events > 0).length} with activity in this window`)
       + metric("Stored events", number(total("events")), "All interaction types in this window")
       + metric("Feed views", number(total("views")), "Repeat visits count separately")
-      + metric("Preview records", number(total("previews")), "Recorded exits, not verified trials");
+      + metric("Preview exits", number(total("previews")), `${number(total("no_feedback"))} with no feedback selected; activity saved`);
     element("status").textContent = `Updated ${date(result.updated_at)} · ${element<HTMLSelectElement>("period").selectedOptions[0]?.textContent} · Manual refresh`;
     if (!posts.some(post => post.id === selected)) selected = posts[0]?.id ?? null;
     eventType = "";

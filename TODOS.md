@@ -19,6 +19,7 @@
 - [x] Simplify Publish to Web App and Desktop App links.
 - [ ] Verify authenticated file uploads against the configured Storage bucket and add media deletion.
 - [x] Add a repeatable Storage bucket setup command with configuration and upload/read/delete verification.
+- [x] Upload, replace, and remove profile photos in Supabase Storage; remove stored project media when deleting a post.
 
 ## Identity and permissions
 
@@ -33,5 +34,6 @@
 - [x] Add a separate local admin console on port 3333 for per-post interaction summaries and event inspection.
 - [ ] Implement the isolated demo runner and persist verified trial outcomes.
 - [ ] Enable reviews tied to completed trials.
+- [ ] Make the Try web-preview feedback form usable and persist Worked/Buggy, Would use again, and written notes; distinguish unverified browser feedback from verified trial reviews, replace the unavailable `/api/reviews` path, and show save success or failure.
 - [ ] Add recommendation signals and evaluate ordering against real interaction data.
 - [ ] Award points idempotently and calculate verified utility and rank history.

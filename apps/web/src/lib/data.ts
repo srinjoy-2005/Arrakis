@@ -29,7 +29,7 @@ export async function createPost(input: UploadPostInput) {
   });
 }
 
-export async function deletePost(id: string, authorId: string): Promise<boolean> {
+export async function deletePost(id: string, authorId: string) {
   return dbDeletePost(id, authorId);
 }
 

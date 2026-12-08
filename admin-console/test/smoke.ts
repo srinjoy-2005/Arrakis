@@ -30,10 +30,20 @@ for (const post of overview.posts.slice(0, 3)) {
   assert.equal(response.status, 200);
   const detail = await response.json() as AdminPostDetail;
   assert.equal(detail.post.id, post.id);
+  assert.equal(detail.post.no_feedback, post.no_feedback);
+  assert.ok(Number.isInteger(detail.post.no_feedback) && detail.post.no_feedback >= 0);
+  assert.ok(detail.post.no_feedback + detail.post.works_great + detail.post.buggy <= detail.post.previews);
   assert.equal(detail.event_types.reduce((sum, type) => sum + type.count, 0), detail.post.events);
   assert.equal(detail.daily.reduce((sum, day) => sum + day.events, 0), detail.post.events);
   assert.ok(detail.events.length <= 50);
   const ids = new Set(detail.events.map(event => event.id));
+  if (detail.post.previews > 0) {
+    const previews = await (await fetch(`${base}/api/posts/${post.id}?period=all&type=sandbox_telemetry`)).json() as AdminPostDetail;
+    assert.ok(previews.events.every(event => event.event_type === "sandbox_telemetry"));
+    if (!previews.next_cursor) {
+      assert.equal(previews.events.filter(event => event.details.quick_feedback_tag == null).length, detail.post.no_feedback);
+    }
+  }
   if (detail.next_cursor) {
     const next = await (await fetch(`${base}/api/posts/${post.id}?period=all&cursor=${encodeURIComponent(detail.next_cursor)}`)).json() as AdminPostDetail;
     assert.ok(next.events.every(event => !ids.has(event.id)));

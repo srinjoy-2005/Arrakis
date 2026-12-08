@@ -29,6 +29,11 @@ export function extractYouTubeId(url?: string | null): string | null {
   return null;
 }
 
+export function isYouTubeShort(url?: string | null): boolean {
+  if (!url) return false;
+  return /youtube\.com\/shorts\/[A-Za-z0-9_-]{11}/i.test(url.trim());
+}
+
 export function getYouTubeEmbedUrl(url?: string | null): string | null {
   const id = extractYouTubeId(url);
   if (!id) return null;

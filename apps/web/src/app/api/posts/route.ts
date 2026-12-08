@@ -3,6 +3,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import type { ProjectPublishInput } from "@arrakis/contracts";
 import { isHttpsMediaUrl, MAX_SCREENSHOTS } from "@/lib/project-media";
 import { createPost, deletePost } from "@/lib/data";
+import { isPublicStorageObjectUrl, removeStorageObjects, storageObjectKey } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
@@ -71,8 +72,13 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "id is required" }, { status: 400 });
   }
   try {
-    const deleted = await deletePost(id, session.viewer.id);
-    return NextResponse.json({ deleted }, { status: deleted ? 200 : 404 });
+    const result = await deletePost(id, session.viewer.id);
+    if (!result.deleted) return NextResponse.json({ deleted: false }, { status: 404 });
+    const keys = result.mediaUrls.map((url) => storageObjectKey(url, process.env.SUPABASE_STORAGE_BUCKET || "post-media"))
+      .filter((key): key is string => key !== null);
+    const storedMedia = result.mediaUrls.filter(isPublicStorageObjectUrl);
+    const mediaDeleted = keys.length === storedMedia.length && await removeStorageObjects(keys);
+    return NextResponse.json({ deleted: true, mediaDeleted }, { status: 200 });
   } catch (error) {
     console.error("[posts] delete failed", error);
     return NextResponse.json({ error: "post_delete_failed" }, { status: 503 });

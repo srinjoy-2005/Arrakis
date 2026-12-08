@@ -14,7 +14,7 @@ Custom email and password sign-in uses Postgres sessions and secure cookies over
 
 Store current likes, follows, and threaded comments in their own tables. Use versioned interaction events for activity history. Persist state changes and their events in the same transaction.
 
-Keep videos in Supabase Storage and reference them by bucket and object key. Start with public feed media and support restricted uploads when the browser upload flow is ready.
+Keep project media and profile photos in Supabase Storage and reference them by URL or bucket and object key. Public feed media is uploaded through authenticated server routes. Replacing or removing a profile photo removes its previous object; deleting a project removes its attached Storage objects after the database record is deleted.
 
 ## Recommendations and rewards
 

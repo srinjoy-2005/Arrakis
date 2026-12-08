@@ -24,6 +24,8 @@ For uploads, set `SUPABASE_URL` to the project HTTPS URL and `SUPABASE_SECRET_KE
 
 Uploads go through the app's authenticated API, which checks file contents and enforces the lower 5 MiB image limit. Keep the secret key server-side; no browser write policies are needed for this custom-session flow. Public media URLs are accessible to anyone with the link. Restart the development server after adding the env settings. Postgres stores the URLs and Supabase Storage holds the files.
 
+Profile owners can upload, replace, or remove a JPEG, PNG, or WebP photo (up to 5 MiB) from Edit Profile. Removing a project also removes its media objects from the configured bucket. If Storage cleanup fails after a database deletion, the API reports that cleanup did not complete.
+
 ## Current features
 
 - Publish, browse, search, and share projects. The default feed sorts by likes and recency, and the Following feed reads the follow graph.

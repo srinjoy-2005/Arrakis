@@ -197,6 +197,28 @@ export async function dbUpdateUserProfile(id: string, input: {
   return rowCount ? dbGetUser(id) : null;
 }
 
+export async function dbUpdateUserAvatar(id: string, avatarUrl: string | null) {
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN");
+    const { rows: [user] } = await client.query<{ avatar_url: string | null }>(
+      "SELECT avatar_url FROM arrakis.users WHERE id = $1 FOR UPDATE", [dbId(id)],
+    );
+    if (!user) {
+      await client.query("ROLLBACK");
+      return null;
+    }
+    await client.query("UPDATE arrakis.users SET avatar_url = $2 WHERE id = $1", [dbId(id), avatarUrl]);
+    await client.query("COMMIT");
+    return user.avatar_url;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
 export async function dbGetNetworkUsers(id: string, direction: "followers" | "following") {
   const [source, target] = direction === "followers"
     ? ["followee_id", "follower_id"] : ["follower_id", "followee_id"];
@@ -246,9 +268,41 @@ export async function dbInsertPost(input: UploadPostInput) {
 }
 
 export async function dbDeletePost(id: string, authorId: string) {
-  const { rowCount } = await pool().query("DELETE FROM arrakis.projects WHERE id = $1 AND user_id = $2",
-    [dbId(id), dbId(authorId)]);
-  return Boolean(rowCount);
+  const client = await pool().connect();
+  try {
+    await client.query("BEGIN");
+    const { rows: [post] } = await client.query<{
+      video_url: string | null; thumb_url: string | null; screenshot_urls: string[] | null;
+    }>(`
+      SELECT video_url, thumb_url, screenshot_urls FROM arrakis.projects
+      WHERE id = $1 AND user_id = $2 FOR UPDATE
+    `, [dbId(id), dbId(authorId)]);
+    if (!post) {
+      await client.query("ROLLBACK");
+      return { deleted: false, mediaUrls: [] as string[] };
+    }
+    const { rows: assets } = await client.query<{ bucket: string; object_key: string }>(
+      "SELECT bucket, object_key FROM arrakis.media_assets WHERE project_id = $1", [dbId(id)],
+    );
+    await client.query(
+      "DELETE FROM arrakis.reward_ledger WHERE source_event_id IN (SELECT id FROM arrakis.interaction_events WHERE project_id = $1)",
+      [dbId(id)],
+    );
+    await client.query("DELETE FROM arrakis.media_assets WHERE project_id = $1", [dbId(id)]);
+    await client.query("DELETE FROM arrakis.projects WHERE id = $1 AND user_id = $2", [dbId(id), dbId(authorId)]);
+    await client.query("COMMIT");
+    return {
+      deleted: true,
+      mediaUrls: [post.video_url, post.thumb_url, ...(post.screenshot_urls ?? []),
+        ...assets.map((asset) => `${process.env.SUPABASE_URL?.replace(/\/+$/, "")}/storage/v1/object/public/${encodeURIComponent(asset.bucket)}/${asset.object_key.split("/").map(encodeURIComponent).join("/")}`)]
+        .filter((url): url is string => typeof url === "string"),
+    };
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
 }
 
 const recentFirst = "ORDER BY p.created_at DESC, p.id DESC";

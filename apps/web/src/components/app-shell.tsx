@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   CompassIcon,
   HomeIcon,
+  LogOutIcon,
   PlusSquareIcon,
   SparklesIcon,
   TrophyIcon,
@@ -30,8 +31,12 @@ export function AppShell({ children, viewer, scope }: {
   const [signingOut, setSigningOut] = useState(false);
   const [logoutError, setLogoutError] = useState(false);
   useEffect(() => setEventScope(scope), [scope]);
+  const profileHref = viewer ? `/u/${encodeURIComponent(viewer.handle)}` : "/login";
+  const desktopItems = viewer
+    ? [...NAV_ITEMS]
+    : [...NAV_ITEMS, { href: "/login", label: "Sign in", sublabel: "Your Arrakis account", icon: UserIcon }];
   const items = [...NAV_ITEMS, viewer
-    ? { href: `/u/${encodeURIComponent(viewer.handle)}`, label: "Profile", sublabel: "Your projects", icon: UserIcon }
+    ? { href: profileHref, label: "Profile", sublabel: "Your projects", icon: UserIcon }
     : { href: "/login", label: "Sign in", sublabel: "Your Arrakis account", icon: UserIcon }];
 
   async function logout() {
@@ -77,7 +82,7 @@ export function AppShell({ children, viewer, scope }: {
           </Link>
 
           <nav className="space-y-1">
-            {items.map(({ href, label, sublabel, icon: Icon }) => {
+            {desktopItems.map(({ href, label, sublabel, icon: Icon }) => {
               const active =
                 href === "/"
                   ? pathname === "/"
@@ -118,10 +123,52 @@ export function AppShell({ children, viewer, scope }: {
             })}
           </nav>
         </div>
-        {viewer && <button type="button" disabled={signingOut} onClick={logout}
-          className="self-start rounded-lg px-3 py-2 text-sm font-semibold text-ink underline">
-          {signingOut ? "Signing out…" : "Sign out"}
-        </button>}
+        {viewer && (() => {
+          const profileActive = pathname === profileHref || pathname.startsWith(`${profileHref}/`);
+          return (
+            <div className="border-t border-border pt-4 flex items-center justify-between gap-2">
+              <Link
+                href={profileHref}
+                aria-current={profileActive ? "page" : undefined}
+                className={cn(
+                  "flex items-center gap-2.5 min-w-0 flex-1 rounded-xl px-2 py-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                  profileActive ? "bg-ink text-dune" : "hover:bg-dune text-ink"
+                )}
+              >
+                <img
+                  src={viewer.avatarUrl}
+                  alt=""
+                  width={36}
+                  height={36}
+                  className="size-9 rounded-full border border-border bg-dune object-cover shrink-0"
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm font-semibold leading-tight truncate">
+                    {viewer.displayName}
+                  </span>
+                  <span
+                    className={cn(
+                      "block text-[11px] truncate",
+                      profileActive ? "text-dune/70" : "text-muted"
+                    )}
+                  >
+                    @{viewer.handle}
+                  </span>
+                </span>
+              </Link>
+              <button
+                type="button"
+                disabled={signingOut}
+                onClick={logout}
+                aria-label={signingOut ? "Signing out" : "Sign out"}
+                title="Sign out"
+                className="shrink-0 rounded-xl p-2 text-muted hover:bg-dune hover:text-ink transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:opacity-50"
+              >
+                <LogOutIcon className="size-5" />
+              </button>
+            </div>
+          );
+        })()}
       </aside>
 
       {/* Main Content */}

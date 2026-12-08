@@ -2,6 +2,7 @@
 
 import type { BadgeId, Post, ProfileResponse, User } from "@arrakis/contracts";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import {
   CheckCircleIcon,
@@ -52,6 +53,7 @@ const BADGE_INFO: Record<BadgeId, { label: string; description: string }> = {
 };
 
 export function ProfileView({ profile, followers, following }: ProfileViewProps) {
+  const router = useRouter();
   const { viewer } = useViewer();
   const signIn = useSignIn();
   const [user, setUser] = useState<User>(profile.user);
@@ -63,6 +65,8 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
   const [networkModal, setNetworkModal] = useState<"followers" | "following" | null>(null);
   const [editingProfile, setEditingProfile] = useState(false);
   const [profileError, setProfileError] = useState<string | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const photoInputRef = useRef<HTMLInputElement | null>(null);
 
   // Edit profile form state
   const [editName, setEditName] = useState(profile.user.displayName);
@@ -152,6 +156,53 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
     }
   }
 
+  async function handleProfilePhoto(file?: File) {
+    if (!file) return;
+    setProfileError(null);
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size === 0 || file.size > 5 * 1024 * 1024) {
+      setProfileError("Choose a JPEG, PNG, or WebP photo up to 5 MiB.");
+      if (photoInputRef.current) photoInputRef.current.value = "";
+      return;
+    }
+    setPhotoBusy(true);
+    try {
+      const response = await fetch("/api/profile-photo", {
+        method: "POST", headers: { "Content-Type": file.type }, body: file,
+      });
+      const data = await response.json() as { avatarUrl?: string; previousPhotoDeleted?: boolean; error?: string };
+      if (!response.ok || !data.avatarUrl) {
+        throw new Error(response.status === 401 ? SESSION_EXPIRED : data.error ?? "Profile photo could not be uploaded.");
+      }
+      setUser((current) => ({ ...current, avatarUrl: data.avatarUrl! }));
+      router.refresh();
+      if (!data.previousPhotoDeleted) setProfileError("Photo updated, but the previous file could not be removed from storage.");
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : "Profile photo could not be uploaded.");
+    } finally {
+      setPhotoBusy(false);
+      if (photoInputRef.current) photoInputRef.current.value = "";
+    }
+  }
+
+  async function handleRemoveProfilePhoto() {
+    setProfileError(null);
+    setPhotoBusy(true);
+    try {
+      const response = await fetch("/api/profile-photo", { method: "DELETE" });
+      const data = await response.json() as { avatarUrl?: string; mediaDeleted?: boolean; error?: string };
+      if (!response.ok || !data.avatarUrl) {
+        throw new Error(response.status === 401 ? SESSION_EXPIRED : data.error ?? "Profile photo could not be removed.");
+      }
+      setUser((current) => ({ ...current, avatarUrl: data.avatarUrl! }));
+      router.refresh();
+      if (!data.mediaDeleted) setProfileError("Your default photo is set, but the old file could not be removed from storage.");
+    } catch (error) {
+      setProfileError(error instanceof Error ? error.message : "Profile photo could not be removed.");
+    } finally {
+      setPhotoBusy(false);
+    }
+  }
+
   async function handleDeletePost(post: Post) {
     const ok = window.confirm(
       `Delete "${post.title}"?\n\nThis will permanently remove it from your profile, the live feed, and standings.`
@@ -166,7 +217,10 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
       if (!res.ok) {
         throw new Error("Failed to delete post");
       }
+      const result = await res.json() as { mediaDeleted?: boolean };
       setProjects((prev) => prev.filter((p) => p.id !== post.id));
+      router.refresh();
+      if (!result.mediaDeleted) alert("The post was deleted, but some stored media could not be removed.");
     } catch (err: any) {
       alert(err?.message || "Could not delete this build.");
     } finally {
@@ -533,7 +587,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
         onClick={(e) => {
           if (e.target === networkDialogRef.current) setNetworkModal(null);
         }}
-        className="fixed inset-x-4 top-1/2 -translate-y-1/2 sm:inset-auto sm:left-1/2 sm:-translate-x-1/2 z-sheet m-0 w-auto sm:w-full sm:max-w-[460px] rounded-2xl border border-border bg-surface text-ink p-5 shadow-2xl"
+        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-sheet m-0 w-[calc(100vw-2rem)] max-w-[460px] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-border bg-surface text-ink p-5 shadow-2xl"
       >
         {networkModal && (
           <div className="space-y-4">
@@ -605,7 +659,7 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
         onClick={(e) => {
           if (e.target === editDialogRef.current) setEditingProfile(false);
         }}
-        className="fixed inset-x-4 top-1/2 -translate-y-1/2 sm:inset-auto sm:left-1/2 sm:-translate-x-1/2 z-sheet m-0 w-auto sm:w-full sm:max-w-[480px] rounded-2xl border border-border bg-surface text-ink p-6 shadow-2xl"
+        className="fixed top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-sheet m-0 w-[calc(100vw-2rem)] max-w-[480px] max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-border bg-surface text-ink p-6 shadow-2xl"
       >
         <form onSubmit={handleSaveProfile} className="space-y-4">
           <div className="flex items-center justify-between border-b border-border pb-3">
@@ -623,6 +677,34 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
           </div>
 
           <div className="space-y-3">
+            <div className="space-y-2">
+              <span className="block text-xs font-bold text-ink">Profile Photo</span>
+              <div className="flex items-center gap-3">
+                <img src={user.avatarUrl} alt="Current profile photo" width={56} height={56} className="size-14 rounded-full object-cover bg-paper-sunken" />
+                <div className="space-y-1">
+                  <label htmlFor="edit-photo" className="block text-xs font-semibold text-ink">Choose a photo</label>
+                  <input
+                    ref={photoInputRef}
+                    id="edit-photo"
+                    name="profilePhoto"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    aria-describedby="edit-photo-help"
+                    disabled={photoBusy}
+                    onChange={(event) => void handleProfilePhoto(event.currentTarget.files?.[0])}
+                    className="block w-full text-xs text-muted file:mr-3 file:rounded-lg file:border-0 file:bg-dune file:px-3 file:py-1.5 file:font-semibold file:text-ink"
+                  />
+                  <p id="edit-photo-help" className="text-xs text-muted">JPEG, PNG, or WebP · up to 5 MiB. Upload saves immediately.</p>
+                  {user.avatarUrl !== "/icon.svg" && (
+                    <button type="button" onClick={() => void handleRemoveProfilePhoto()} disabled={photoBusy}
+                      className="rounded-lg border border-border px-2.5 py-1 text-xs font-semibold text-ink disabled:opacity-50">
+                      Remove photo
+                    </button>
+                  )}
+                  {photoBusy && <p role="status" className="text-xs text-muted">Updating photo…</p>}
+                </div>
+              </div>
+            </div>
             <div className="space-y-1">
               <label htmlFor="edit-name" className="block text-xs font-bold text-ink">
                 Display Name
@@ -676,6 +758,11 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
             </label>
           </div>
 
+          {profileError && (
+            <p role="alert" className="text-xs text-crimson">
+              {profileError} {profileError === SESSION_EXPIRED && <SignInAgain />}
+            </p>
+          )}
           <div className="flex justify-end gap-2 pt-3 border-t border-border">
             <button
               type="button"
@@ -684,7 +771,6 @@ export function ProfileView({ profile, followers, following }: ProfileViewProps)
             >
               Cancel
             </button>
-            {profileError && <p role="alert" className="text-xs text-crimson">{profileError} {profileError === SESSION_EXPIRED && <SignInAgain />}</p>}
             <button
               type="submit"
               className="rounded-xl bg-ink px-4 py-2 text-xs font-semibold text-dune"

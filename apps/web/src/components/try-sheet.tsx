@@ -319,7 +319,7 @@ export function TrySheet({
       exitToastTimerRef.current = setTimeout(() => {
         setExitToastPost(null);
         void flushTelemetryPayload(snap, null);
-      }, 2500);
+      }, 5000);
     }
     onClose();
   }

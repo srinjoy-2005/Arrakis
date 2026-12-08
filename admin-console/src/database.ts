@@ -46,6 +46,7 @@ const summaries = `
       count(*) FILTER (WHERE event_type = 'post_unliked')::int AS likes_removed,
       count(*) FILTER (WHERE event_type = 'comment_created')::int AS comments_added,
       count(*) FILTER (WHERE event_type = 'sandbox_telemetry')::int AS previews,
+      count(*) FILTER (WHERE event_type = 'sandbox_telemetry' AND details->>'quick_feedback_tag' IS NULL)::int AS no_feedback,
       round(avg(${numeric("value")}) FILTER (WHERE event_type = 'view'), 1)::float8 AS average_feed_dwell,
       round(avg(${numeric("active_dwell_seconds")}) FILTER (WHERE event_type = 'sandbox_telemetry'), 1)::float8 AS average_preview_dwell,
       round(avg(${numeric("interaction_bursts")}) FILTER (WHERE event_type = 'sandbox_telemetry'), 1)::float8 AS average_bursts,
@@ -60,7 +61,7 @@ const summaries = `
     FROM selected GROUP BY project_id
   )
   SELECT p.id, p.title, u.username AS author, p.category, p.created_at,
-    ${["events", "actors", "views", "tries", "shares", "likes_added", "likes_removed", "comments_added", "previews", "works_great", "buggy", "bounce", "single", "multi", "healthy_checks", "failed_checks"].map(key => `COALESCE(a.${key}, 0) AS ${key}`).join(", ")},
+    ${["events", "actors", "views", "tries", "shares", "likes_added", "likes_removed", "comments_added", "previews", "no_feedback", "works_great", "buggy", "bounce", "single", "multi", "healthy_checks", "failed_checks"].map(key => `COALESCE(a.${key}, 0) AS ${key}`).join(", ")},
     a.average_feed_dwell, a.average_preview_dwell, a.average_bursts, a.last_event,
     (SELECT count(*)::int FROM arrakis.project_likes WHERE project_id = p.id) AS current_likes,
     (SELECT count(*)::int FROM arrakis.comments WHERE project_id = p.id AND deleted_at IS NULL) AS current_comments
